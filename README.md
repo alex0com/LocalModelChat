@@ -1,0 +1,108 @@
+<p align="center">
+  <img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="160" alt="GUeeeChat icon">
+</p>
+
+# GUeeeChat
+
+GUeeeChat is a chat app for iPhone and iPad that talks to large language models (LLMs) running on
+a server: your Mac or PC, another machine on your network, or a cloud API. It doesn't run models
+itself.
+
+> **Early version.** The app hasn't been compiled yet. See [docs/HANDOFF.md](docs/HANDOFF.md).
+
+## How it's organized
+
+- **Servers** hold an address, an API key and server-wide defaults.
+- **Models**: each model you open on a server gets its own list of chats and its own settings.
+  There is exactly one such workspace per server and model.
+- **Chats** stream replies with Markdown, code, math, thinking blocks, tool calls and speed
+  statistics. Edit, regenerate and continue keep old versions as branches.
+
+On iPhone, the app is a stack: Models → Chats → Chat. On iPad it's three columns with a settings
+column on the right, and each model can open in its own window.
+
+## Servers
+
+| Server | API |
+|---|---|
+| llama.cpp | OpenAI chat completions, plus `/props`, `/health`, router model loading, server tools |
+| vLLM, mlx_lm, mlx-vlm, DwarfStar 4, LM Studio, Ollama, OpenAI | OpenAI chat completions |
+| Anthropic | Anthropic Messages API |
+| Other servers | OpenAI chat completions |
+
+Your iPhone or iPad must reach the server over the network. Start local servers so they listen on
+the network, for example `llama-server -m model.gguf --jinja --host 0.0.0.0`. The app can look for
+servers on your Wi-Fi.
+
+## Tools (MCP)
+
+GUeeeChat connects to MCP servers over Streamable HTTP or SSE, lets models call their tools with
+your permission, and offers their prompts (`/`) and resources (`@`). It can import the
+`mcpServers` JSON used by other apps; servers that run as local programs (stdio) can't run on
+iPhone or iPad.
+
+## Requirements
+
+- iOS / iPadOS 27 or later
+- Xcode 27 or later on a Mac
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) if `GUeeeChat.xcodeproj` is missing or after
+  adding, moving or removing source files
+
+## Build
+
+```sh
+git clone https://github.com/alex0com/gueee.git
+cd gueee
+xcodegen generate          # if GUeeeChat.xcodeproj is missing or stale
+open GUeeeChat.xcodeproj
+```
+
+Select the **GUeeeChat** scheme and an iPhone or iPad simulator, then press ⌘R.
+
+To run on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set your
+bundle ID and team. Git ignores that file.
+
+## Tests
+
+The `GueeeKit` package contains the logic and the tests (Swift Testing). They run on macOS and
+Linux:
+
+```sh
+cd Packages/GueeeKit
+swift test
+```
+
+Some tests start the mock servers in `Tools/MockServer` and `Tools/MockMCP` (Python 3). The mock
+server also lets you try the app without a model; the iOS Simulator reaches the Mac's `127.0.0.1`:
+
+```sh
+python3 Tools/MockServer/mock_server.py --engine llamacpp --port 8080 --vision --tps 80
+```
+
+## Project structure
+
+| Folder | Contents |
+|---|---|
+| `App/` | The iOS app: SwiftUI screens and the UIKit transcript |
+| `Packages/GueeeKit/` | Swift package with the app's logic and the tests |
+| `Config/` | Build settings (`.xcconfig` files) |
+| `Tools/` | Icon script, mock servers |
+| `docs/` | Plan (`PLAN.md`) and handoff notes (`HANDOFF.md`) |
+
+## Acknowledgements
+
+GUeeeChat's core logic comes from [goooeee](https://github.com/alex0com/goooeee), the macOS app by
+the same author. Claude, an AI model from Anthropic, wrote the source code; alex0com directed the
+work.
+
+| Package | Use | License |
+|---|---|---|
+| [GRDB.swift](https://github.com/groue/GRDB.swift) | SQLite database | MIT |
+| [swift-markdown](https://github.com/swiftlang/swift-markdown) | Markdown parser | Apache 2.0 |
+| [MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) | MCP client | MIT / Apache 2.0 |
+| [SwiftMath](https://github.com/mgriebling/SwiftMath) | Math (LaTeX) | MIT |
+| [swift-log](https://github.com/apple/swift-log) | Log messages | Apache 2.0 |
+
+## License
+
+MIT. See [LICENSE](LICENSE).

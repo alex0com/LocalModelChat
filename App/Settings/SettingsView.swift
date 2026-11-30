@@ -1,0 +1,312 @@
+import GueeeCore
+import SwiftUI
+
+/// App settings, presented as a sheet with its own navigation stack.
+struct SettingsView: View {
+    let navigator: Navigator
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        NavigationStack {
+            Form {
+                Section("Servers") {
+                    ForEach(app.connections) { connection in
+                        NavigationLink {
+                            ServerEditorView(connectionID: connection.id)
+                        } label: {
+                            HStack {
+                                StatusDot(status: app.serverState(connection.id).status)
+                                VStack(alignment: .leading) {
+                                    Text(connection.name)
+                                    Text("\(connection.engine.displayName) · \(connection.hostDescription)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    Button("Add Server…", systemImage: "plus") {
+                        navigator.sheet = .addServer
+                    }
+                }
+
+                Section {
+                    NavigationLink { GeneralSettings() } label: { Label("General", systemImage: "gearshape") }
+                    NavigationLink { TextSettings() } label: { Label("Text", systemImage: "textformat.size") }
+                    NavigationLink { ChatSettings() } label: { Label("Chat", systemImage: "bubble.left.and.text.bubble.right") }
+                    NavigationLink { ToolsSettings() } label: { Label("Tools & MCP", systemImage: "wrench.and.screwdriver") }
+                    NavigationLink { ProfilesView() } label: { Label("Model Profiles", systemImage: "cpu") }
+                    NavigationLink { AdvancedSettings() } label: { Label("Advanced", systemImage: "slider.horizontal.3") }
+                }
+
+                Section {
+                    NavigationLink { HelpView() } label: { Label("Help", systemImage: "questionmark.circle") }
+                    NavigationLink { AboutView() } label: { Label("About GUeeeChat", systemImage: "info.circle") }
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onChange(of: store.revision) { app.settingsChanged() }
+        }
+    }
+}
+
+private struct GeneralSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        Form {
+            Section {
+                Picker("Appearance", selection: $store.settings.colorScheme) {
+                    Text("System").tag(ColorSchemePreference.system)
+                    Text("Light").tag(ColorSchemePreference.light)
+                    Text("Dark").tag(ColorSchemePreference.dark)
+                }
+                .pickerStyle(.segmented)
+            }
+            Section {
+                Picker("Chat Titles", selection: $store.settings.titleMode) {
+                    Text("First Line of the First Message").tag(TitleMode.firstLine)
+                    Text("Written by the Model").tag(TitleMode.llm)
+                }
+            } footer: {
+                Text("Titles written by the model cost one short extra request per chat.")
+            }
+            Section {
+                Toggle("Ask Before Deleting Chats", isOn: $store.settings.confirmDelete)
+                Stepper("Keep Deleted Chats \(store.settings.keepDeletedDays) Days", value: $store.settings.keepDeletedDays, in: 1...365)
+            } header: {
+                Text("Deleting")
+            }
+            Section {
+                Toggle("Look for Servers on the Network", isOn: $store.settings.localDiscoveryEnabled)
+            } footer: {
+                Text("When you add a server, the usual ports of llama.cpp, vLLM, mlx, LM Studio and Ollama are checked on your Wi-Fi network.")
+            }
+            Section {
+                Toggle("Haptics", isOn: $store.settings.haptics)
+            }
+        }
+        .navigationTitle("General")
+    }
+}
+
+private struct TextSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        Form {
+            Section {
+                LabeledContent("Text Size") {
+                    Stepper("\(Int((store.settings.textScale * 100).rounded())) %", value: $store.settings.textScale, in: 0.7...2.0, step: 0.1)
+                }
+                LabeledContent("Line Spacing") {
+                    Stepper(String(format: "%.2f", store.settings.lineSpacing), value: $store.settings.lineSpacing, in: 1.0...2.0, step: 0.05)
+                }
+            } footer: {
+                Text("Chat text follows your Dynamic Type size (Settings → Display & Brightness → Text Size). These settings scale it further.")
+            }
+            Section("Fonts") {
+                ForEach(TextRole.allCases) { role in
+                    NavigationLink {
+                        FontRoleEditor(role: role)
+                    } label: {
+                        LabeledContent(role.label) {
+                            Text("Sample")
+                                .font(store.font(for: role))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Reset Text Settings") {
+                    store.settings.fonts = Dictionary(uniqueKeysWithValues: TextRole.allCases.map { ($0, $0.defaultFont) })
+                    store.settings.textScale = 1
+                    store.settings.lineSpacing = 1.25
+                }
+            }
+        }
+        .navigationTitle("Text")
+    }
+}
+
+private struct FontRoleEditor: View {
+    let role: TextRole
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        let spec = Binding<FontSpec>(
+            get: { store.settings.fonts[role] ?? role.defaultFont },
+            set: { store.settings.fonts[role] = $0 }
+        )
+        Form {
+            Section {
+                Picker("Font", selection: spec.family) {
+                    ForEach(SettingsStore.familyChoices, id: \.label) { choice in
+                        Text(choice.label).tag(choice.value)
+                    }
+                }
+                Stepper("Size \(spec.wrappedValue.size, specifier: "%.1f") pt", value: spec.size, in: 9...32, step: 0.5)
+            } footer: {
+                Text("Sizes are at the default Dynamic Type size; larger text settings scale them up.")
+            }
+            Section("Preview") {
+                Text("The quick brown fox jumps over the lazy dog. 0123456789")
+                    .font(store.font(for: role))
+            }
+        }
+        .navigationTitle(role.label)
+    }
+}
+
+private struct ChatSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        Form {
+            Section {
+                Picker("Return Key", selection: $store.settings.sendKey) {
+                    Text("Sends (⇧↩ for a new line)").tag(SendKey.enter)
+                    Text("New Line (⌘↩ sends)").tag(SendKey.commandEnter)
+                }
+            } header: {
+                Text("Hardware Keyboard")
+            } footer: {
+                Text("On the on-screen keyboard, Return always starts a new line; tap the send button to send.")
+            }
+            Section("Thinking") {
+                Picker("Thinking Blocks", selection: $store.settings.thinkingDisplay) {
+                    Text("Collapse When Done").tag(ThinkingDisplay.collapseWhenDone)
+                    Text("Always Expanded").tag(ThinkingDisplay.alwaysExpanded)
+                    Text("Always Collapsed").tag(ThinkingDisplay.alwaysCollapsed)
+                }
+                Toggle("Render Thinking as Markdown", isOn: $store.settings.renderThinkingAsMarkdown)
+            }
+            Section("Messages") {
+                Toggle("Render Your Messages as Markdown", isOn: $store.settings.renderUserMessagesAsMarkdown)
+                Toggle("Render Math", isOn: $store.settings.renderMath)
+                Toggle("Show Speed and Token Counts", isOn: $store.settings.showMessageStats)
+                Toggle("Show Statistics per Tool Turn", isOn: $store.settings.showAgenticTurnStats)
+                Toggle("Expand Tool Calls", isOn: $store.settings.alwaysExpandToolCalls)
+                Toggle("Show Code Blocks at Full Height", isOn: $store.settings.fullHeightCodeBlocks)
+                Toggle("Scroll Along While Generating", isOn: Binding(get: { !store.settings.disableAutoScroll }, set: { store.settings.disableAutoScroll = !$0 }))
+                Toggle("Offer Continue", isOn: $store.settings.enableContinue)
+            }
+            Section {
+                Stepper("Paste as File Over \(store.settings.pasteLongTextToFileLength) Characters", value: $store.settings.pasteLongTextToFileLength, in: 500...50_000, step: 500)
+                Stepper("Images Up to \(store.settings.maxImageMegapixels, specifier: "%.0f") MP", value: $store.settings.maxImageMegapixels, in: 1...24, step: 1)
+                Toggle("Send PDF Pages as Images", isOn: $store.settings.pdfAsImages)
+            } header: {
+                Text("Attachments")
+            } footer: {
+                Text("Images are scaled down before sending. PDF pages as images help vision models read layouts and charts.")
+            }
+        }
+        .navigationTitle("Chat")
+    }
+}
+
+private struct ToolsSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        Form {
+            Section {
+                NavigationLink {
+                    MCPServersView()
+                } label: {
+                    LabeledContent("MCP Servers", value: "\(app.mcpServers.count)")
+                }
+            } footer: {
+                Text("MCP servers give models tools, prompts and resources. iPhone and iPad connect to servers over HTTP.")
+            }
+            Section("Agent") {
+                Stepper("Up to \(store.settings.maxAgenticTurns) Tool Turns", value: $store.settings.maxAgenticTurns, in: 1...500, step: 5)
+                Stepper("Tool Timeout \(Int(store.settings.mcpRequestTimeoutSeconds)) s", value: $store.settings.mcpRequestTimeoutSeconds, in: 10...1800, step: 10)
+                Stepper("Connect Timeout \(Int(store.settings.mcpHandshakeTimeoutSeconds)) s", value: $store.settings.mcpHandshakeTimeoutSeconds, in: 3...120, step: 1)
+                Stepper("Keep Tool Log \(store.settings.toolLogRetentionDays) Days", value: $store.settings.toolLogRetentionDays, in: 1...365)
+            }
+        }
+        .navigationTitle("Tools & MCP")
+        .onChange(of: store.settings.mcpHandshakeTimeoutSeconds) { _, seconds in
+            Task { await app.mcpHost.setHandshakeTimeout(seconds) }
+        }
+    }
+}
+
+private struct AdvancedSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var confirmReset = false
+
+    var body: some View {
+        @Bindable var store = app.settingsStore
+        Form {
+            Section {
+                Toggle("Show Raw Output Option", isOn: $store.settings.showRawOutputToggle)
+                Toggle("Don't Separate Thinking", isOn: $store.settings.disableReasoningParsing)
+                Toggle("Leave Thinking Out of Context", isOn: $store.settings.excludeReasoningFromContext)
+            } footer: {
+                Text("Leaving earlier thinking out of the conversation sent to the model saves context. Some models (marked in their profile) keep it anyway.")
+            }
+            Section {
+                Button("Reset All Settings", role: .destructive) { confirmReset = true }
+            }
+        }
+        .navigationTitle("Advanced")
+        .confirmationDialog("Reset all settings?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) { store.resetToDefaults() }
+        } message: {
+            Text("Servers, models and chats are kept.")
+        }
+    }
+}
+
+private struct AboutView: View {
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+            }
+            Section {
+                Text("GUeeeChat connects to AI model servers you run or choose. It doesn't run models itself, has no analytics, and sends your messages only to the servers you add.")
+                    .font(.callout)
+            }
+            Section("Open Source") {
+                ForEach(Self.packages, id: \.0) { name, license in
+                    LabeledContent(name, value: license)
+                }
+            }
+            Section {
+                Text("GUeeeChat is released under the MIT License.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("About")
+    }
+
+    static let packages: [(String, String)] = [
+        ("GRDB.swift", "MIT"),
+        ("swift-markdown", "Apache 2.0"),
+        ("swift-cmark", "BSD 2-Clause"),
+        ("MCP Swift SDK", "MIT / Apache 2.0"),
+        ("SwiftMath", "MIT"),
+        ("swift-log", "Apache 2.0"),
+        ("swift-nio", "Apache 2.0"),
+        ("EventSource", "MIT"),
+    ]
+}

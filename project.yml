@@ -1,0 +1,76 @@
+# XcodeGen spec for GUeeeChat (iPhone and iPad). Generate the project with:
+#
+#     xcodegen generate
+#
+# The generated GUeeeChat.xcodeproj is committed too, so XcodeGen is only needed after
+# changing this file or adding, moving or removing source files. Build settings live in
+# Config/*.xcconfig.
+
+name: GUeeeChat
+
+options:
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: false
+  developmentLanguage: en
+
+packages:
+  GueeeKit:
+    path: Packages/GueeeKit
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    exactVersion: 1.7.3
+
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+
+targets:
+  GUeeeChat:
+    type: application
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: App
+        excludes:
+          - "**/.DS_Store"
+    dependencies:
+      - package: GueeeKit
+        product: GueeeCore
+      - package: GueeeKit
+        product: GueeeMarkdown
+      - package: GueeeKit
+        product: GueeeMCP
+      - package: GueeeKit
+        product: GueeeTranscript
+      - package: SwiftMath
+        product: SwiftMath
+      - sdk: PDFKit.framework
+      - sdk: WebKit.framework
+      - sdk: Security.framework
+    # Info.plist, entitlements, bundle ID and signing come from Config/*.xcconfig.
+    settings:
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: -Onone
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: -O
+          SWIFT_COMPILATION_MODE: wholemodule
+
+schemes:
+  GUeeeChat:
+    build:
+      targets:
+        GUeeeChat: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+    profile:
+      config: Release
+    archive:
+      config: Release

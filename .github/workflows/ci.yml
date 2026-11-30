@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_app:
+        description: Build the iOS app (uses macOS runner minutes)
+        type: boolean
+        default: true
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-linux:
+    name: GueeeKit tests (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install SQLite headers (GRDB) and Python (mock servers)
+        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev python3
+      - name: Build
+        working-directory: Packages/GueeeKit
+        run: swift build --build-tests
+      - name: Test
+        working-directory: Packages/GueeeKit
+        run: swift test --skip-build
+
+  # macOS runners cost more, so the app build only runs when started by hand.
+  app-ios:
+    name: App build (iOS Simulator)
+    if: github.event_name == 'workflow_dispatch' && inputs.build_app
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build app
+        shell: bash
+        run: |
+          xcodebuild -project GUeeeChat.xcodeproj -scheme GUeeeChat -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tee build.log
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: app-build-log
+          path: build.log

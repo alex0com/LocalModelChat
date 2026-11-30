@@ -1,0 +1,26 @@
+# macOS / Xcode
+.DS_Store
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# SwiftPM
+.build/
+.swiftpm/
+Packages/GueeeKit/.build/
+Packages/GueeeKit/.swiftpm/
+
+# Local signing overrides (bundle ID, team)
+Config/Local.xcconfig
+
+# Python
+__pycache__/
+*.pyc
+
+# Xcode build output
+*.xcresult

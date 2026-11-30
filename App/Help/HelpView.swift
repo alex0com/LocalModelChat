@@ -1,0 +1,144 @@
+import GueeeCore
+import SwiftUI
+
+/// In-app help: short topics, written for iPhone and iPad.
+struct HelpView: View {
+    var body: some View {
+        List {
+            ForEach(HelpTopic.all) { topic in
+                NavigationLink {
+                    HelpTopicView(topic: topic)
+                } label: {
+                    Label(topic.title, systemImage: topic.icon)
+                }
+            }
+        }
+        .navigationTitle("Help")
+    }
+}
+
+private struct HelpTopicView: View {
+    let topic: HelpTopic
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(topic.sections, id: \.heading) { section in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !section.heading.isEmpty {
+                            Text(section.heading).font(.headline)
+                        }
+                        ForEach(section.paragraphs, id: \.self) { paragraph in
+                            Text(LocalizedStringKey(paragraph))
+                                .font(.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !section.code.isEmpty {
+                            ForEach(section.code, id: \.self) { line in
+                                Text(line)
+                                    .font(.callout.monospaced())
+                                    .textSelection(.enabled)
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle(topic.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct HelpTopic: Identifiable {
+    struct Section {
+        var heading: String
+        var paragraphs: [String]
+        var code: [String] = []
+    }
+
+    var id: String { title }
+    var title: String
+    var icon: String
+    var sections: [Section]
+
+    static let all: [HelpTopic] = [
+        HelpTopic(title: "Getting Started", icon: "sparkles", sections: [
+            Section(heading: "", paragraphs: [
+                "GUeeeChat is a chat app for AI models that run on a server: your Mac or PC, a machine on your network, or a cloud API. The app doesn't run models itself.",
+                "1. Start a model server on your computer (llama.cpp, Ollama, LM Studio, vLLM, mlx…) so it listens on the network.",
+                "2. In GUeeeChat, tap **Add Server…**. The app looks for servers on your Wi-Fi, or you can type the address.",
+                "3. Pick a model. It appears under its server in **Models**, with its own chats and settings.",
+            ]),
+            Section(heading: "Models and chats", paragraphs: [
+                "Each model on each server has its own list of chats and its own settings. Opening another model opens that model's list; it doesn't change the model of the chat you're in.",
+                "To continue a chat with a different model, long-press the chat or use the title menu and choose **Continue with Another Model…**. The chat is copied; the original stays.",
+            ]),
+        ]),
+        HelpTopic(title: "Reaching Your Server", icon: "wifi", sections: [
+            Section(heading: "Same network", paragraphs: [
+                "Your iPhone or iPad must be on the same Wi-Fi network as the computer that runs the server, or connected to it through a VPN such as Tailscale.",
+                "Servers usually listen only on their own computer at first. Start them so they listen on the network:",
+            ], code: [
+                "llama-server -m model.gguf --jinja --host 0.0.0.0 --port 8080",
+                "OLLAMA_HOST=0.0.0.0 ollama serve",
+                "vllm serve <model> --host 0.0.0.0 --port 8000",
+                "mlx_lm.server --model <model> --host 0.0.0.0 --port 8080",
+            ]),
+            Section(heading: "LM Studio", paragraphs: [
+                "In LM Studio's Developer tab, start the server and turn on **Serve on Local Network**.",
+            ]),
+            Section(heading: "Still not found?", paragraphs: [
+                "• Allow incoming connections in the computer's firewall.",
+                "• Check Settings → Privacy & Security → Local Network → GUeeeChat is on.",
+                "• Type the computer's IP address and port, for example 192.168.1.20:8080.",
+                "• Use **Test Connection** in the server's settings; each step says what went wrong.",
+            ]),
+        ]),
+        HelpTopic(title: "Chatting", icon: "bubble.left.and.text.bubble.right", sections: [
+            Section(heading: "", paragraphs: [
+                "Replies stream in as they're written. Thinking appears in a block you can open and close.",
+                "Long-press a message for **Copy**, **Select Text**, **Share**, **Edit**, **Regenerate** and more. Editing a question or regenerating an answer keeps the old version: use ‹ › under a message to switch between versions.",
+                "The line under each reply shows the speed. Tap it for prompt and generation details.",
+                "Tap **+** to attach photos, take a picture, or attach files. Images are only offered when the model understands them.",
+            ]),
+            Section(heading: "When the app is in the background", paragraphs: [
+                "A reply keeps streaming for a short time after you leave the app. If iOS stops it, the reply is marked as stopped: tap **Continue** or **Retry**. When a reply finishes in the background, you get a notification.",
+            ]),
+        ]),
+        HelpTopic(title: "Settings and Precedence", icon: "slider.horizontal.3", sections: [
+            Section(heading: "", paragraphs: [
+                "Sampling (temperature, top-p…), thinking and the system prompt can be set for **this chat**, for **this model**, or for the **server**. The first level that has a value wins: chat, model, server, model profile, then the server's own default.",
+                "Each value shows where it comes from. Swipe a value to reset it.",
+                "Model profiles hold the values recommended on each model's card. Change or add them in Settings → Model Profiles.",
+            ]),
+        ]),
+        HelpTopic(title: "Tools and MCP", icon: "wrench.and.screwdriver", sections: [
+            Section(heading: "", paragraphs: [
+                "MCP servers give models tools (search, files, APIs…), prompts and resources. Add them in Settings → Tools & MCP, then turn them on for a model in its settings (ⓘ in a chat).",
+                "The app asks before each tool call: **Allow Once**, **Always Allow This Tool**, **Always Allow This Server**, or **Deny**. Revoke permissions in the model's settings.",
+                "iPhone and iPad connect to MCP servers over HTTP. Servers that only run as local programs (stdio) need an HTTP bridge, or can be given to llama-server with --mcp-servers-config; its tools then appear as **Server tools**.",
+                "Type / in the message box for MCP prompts and @ for resources.",
+            ]),
+        ]),
+        HelpTopic(title: "Keyboard Shortcuts", icon: "keyboard", sections: [
+            Section(heading: "With a keyboard on iPad", paragraphs: [
+                "Hold ⌘ to see all shortcuts.",
+                "⌘N new chat · ⌘F search · ⌘. stop · ⌘R regenerate · ⌘E edit last message · ⌘[ / ⌘] previous / next version · ⌥⌘I chat settings · ⌘+ / ⌘− / ⌘0 text size · ⌘, settings.",
+                "Return sends and ⇧Return starts a new line (change it in Settings → Chat).",
+            ]),
+        ]),
+        HelpTopic(title: "Data and Privacy", icon: "lock", sections: [
+            Section(heading: "", paragraphs: [
+                "Chats, servers and settings are stored on this device. API keys and MCP tokens are kept in the Keychain.",
+                "GUeeeChat has no analytics. Your messages go only to the servers you add.",
+                "Deleted chats stay in Recently Deleted for the number of days set in Settings → General.",
+            ]),
+        ]),
+    ]
+}
