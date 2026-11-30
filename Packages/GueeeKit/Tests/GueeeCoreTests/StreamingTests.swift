@@ -39,46 +39,49 @@ struct SSEParserTests {
 
 @Suite("Reasoning splitter")
 struct ReasoningSplitterTests {
-    static let thinkFormat = ReasoningFormat.tags(open: "<think>", close: "</think>", mayStartInside: false)
+    static let think = (open: "<think>", close: "</think>")
 
     @Test(arguments: [1, 2, 3, 5, 8, 100])
     func splitsTagsAtAnyChunkBoundary(size: Int) {
-        let result = split("<think>Step one.\nStep two.</think>\n\nThe answer is 42.", format: Self.thinkFormat, size: size)
+        let result = split("<think>Step one.\nStep two.</think>\n\nThe answer is 42.", size: size)
         #expect(result.reasoning == "Step one.\nStep two.")
         #expect(result.content.trimmingCharacters(in: .whitespacesAndNewlines) == "The answer is 42.")
     }
 
     @Test func leadingWhitespaceBeforeTag() {
-        let result = split("\n\n<think>hmm</think>Answer", format: Self.thinkFormat, size: 3)
+        let result = split("\n\n<think>hmm</think>Answer", size: 3)
         #expect(result.reasoning == "hmm")
         #expect(result.content.hasSuffix("Answer"))
     }
 
     @Test func tagMentionedLaterIsContent() {
-        let result = split("Use the <think> tag like this.", format: Self.thinkFormat, size: 4)
+        let result = split("Use the <think> tag like this.", size: 4)
         #expect(result.reasoning.isEmpty)
         #expect(result.content == "Use the <think> tag like this.")
     }
 
     @Test(arguments: [1, 4, 9])
-    func startInsideTemplatesReclassify(size: Int) {
-        let format = ReasoningFormat.tags(open: "<think>", close: "</think>", mayStartInside: true)
-        let result = split("I should add 2 and 2.</think>\n\nIt is 4.", format: format, size: size)
+    func startsOpenTemplatesReclassify(size: Int) {
+        let result = split("I should add 2 and 2.</think>\n\nIt is 4.", startsOpenWith: Self.think, size: size)
         #expect(result.reclassified)
         #expect(result.reasoning == "I should add 2 and 2.")
         #expect(result.content.trimmingCharacters(in: .whitespacesAndNewlines) == "It is 4.")
     }
 
-    @Test func startInsideIgnoredWhenThinkingDisabled() {
-        let format = ReasoningFormat.tags(open: "<think>", close: "</think>", mayStartInside: true)
-        let result = split("Plain answer.", format: format, size: 3, thinkingDisabled: true)
+    @Test func plainAnswerWithStartsOpenTemplate() {
+        let result = split("Plain answer.", startsOpenWith: Self.think, size: 3)
         #expect(!result.reclassified)
         #expect(result.content == "Plain answer.")
     }
 
+    @Test func seedTagsStartOpen() {
+        let result = split("Budget thoughts</seed:think>Final.", startsOpenWith: ("<seed:think>", "</seed:think>"), size: 5)
+        #expect(result.reasoning == "Budget thoughts")
+        #expect(result.content == "Final.")
+    }
+
     @Test func bracketTags() {
-        let format = ReasoningFormat.tags(open: "[THINK]", close: "[/THINK]", mayStartInside: false)
-        let result = split("[THINK]Magistral thoughts[/THINK]Final.", format: format, size: 2)
+        let result = split("[THINK]Magistral thoughts[/THINK]Final.", size: 2)
         #expect(result.reasoning == "Magistral thoughts")
         #expect(result.content == "Final.")
     }
@@ -86,37 +89,53 @@ struct ReasoningSplitterTests {
     @Test(arguments: [1, 3, 7, 50])
     func harmonyChannels(size: Int) {
         let text = "<|channel|>analysis<|message|>Thinking in harmony.<|end|><|start|>assistant<|channel|>final<|message|>Harmony answer.<|return|>"
-        let result = split(text, format: .harmony, size: size)
+        let result = split(text, size: size)
         #expect(result.reasoning == "Thinking in harmony.")
         #expect(result.content == "Harmony answer.")
     }
 
     @Test(arguments: [1, 6])
-    func autoDetectsCommonTags(size: Int) {
-        #expect(split("<think>a</think>b", format: .auto, size: size).reasoning == "a")
-        #expect(split("<thinking>c</thinking>d", format: .auto, size: size).reasoning == "c")
-        #expect(split("<|channel|>analysis<|message|>e<|end|><|start|>assistant<|channel|>final<|message|>f", format: .auto, size: size).content == "f")
+    func detectsCommonTags(size: Int) {
+        #expect(split("<think>a</think>b", size: size).reasoning == "a")
+        #expect(split("<thinking>c</thinking>d", size: size).reasoning == "c")
+        #expect(split("<seed:think>s</seed:think>t", size: size).reasoning == "s")
+        #expect(split("<|channel|>analysis<|message|>e<|end|><|start|>assistant<|channel|>final<|message|>f", size: size).content == "f")
     }
 
     @Test func disabledPassesThrough() {
-        var splitter = ReasoningSplitter(format: Self.thinkFormat, enabled: false)
+        var splitter = ReasoningSplitter(enabled: false)
         #expect(splitter.feed("<think>x</think>y") == [.content("<think>x</think>y")])
     }
 
     @Test func unterminatedReasoningIsFlushed() {
-        let result = split("<think>never closed", format: Self.thinkFormat, size: 4)
+        let result = split("<think>never closed", size: 4)
         #expect(result.reasoning == "never closed")
+    }
+
+    @Test func startsOpenFollowsTheThinkingChoice() throws {
+        // DeepSeek V3.1: On opens <think> in the prompt, Off doesn't.
+        let template = TemplateThinking(
+            mechanism: .variable("thinking"),
+            options: [.init(label: "Off", value: .bool(false)), .init(label: "On", value: .bool(true), startsOpen: true)],
+            defaultLabel: "Off",
+            openTag: "<think>",
+            closeTag: "</think>"
+        )
+        var on = ReasoningSplitter(settings: EffectiveSettings(thinking: "On", thinkingTemplate: template))
+        #expect(on.feed("Thoughts</think>Answer").contains(.reclassifyContentAsReasoning))
+        var off = ReasoningSplitter(settings: EffectiveSettings(thinking: "Off", thinkingTemplate: template))
+        #expect(off.feed("Answer") == [.content("Answer")])
     }
 }
 
 @Suite("Stream decoders")
 struct StreamDecoderTests {
     @Test(arguments: [1, 13, 4096])
-    func llamaCppReasoningProgressAndTimings(chunkSize: Int) throws {
+    func reasoningContentFieldAndTimings(chunkSize: Int) throws {
+        // A llama.cpp stream: prompt_progress chunks are ignored, timings are read.
         let events = try decodeFixture("llamacpp_reasoning", chunkSize: chunkSize, decoder: OpenAIStreamDecoderAdapter())
         #expect(events.reasoning == "Let me think.")
         #expect(events.content == "The answer is 4.")
-        #expect(events.contains(.promptProgress(PromptProgress(processed: 120, total: 120, cached: 20, elapsedMs: 85.5))))
         #expect(events.contains { if case .serverTimings(let timings) = $0 { return timings.predictedN == 40 && timings.promptMs == 50 } else { return false } })
         #expect(events.last == .finished(.stop))
         #expect(events.first == .started(completionID: "chatcmpl-llama", model: "qwen3-8b"))
@@ -173,7 +192,7 @@ struct StreamDecoderTests {
 struct StreamAccumulatorTests {
     /// Live speed updates while streaming, for each way a server can deliver tokens.
     private func liveUpdates(_ events: [StreamEvent], start: Double = 1, step: Double = 0.05) -> (updates: Int, last: GenerationMetrics?) {
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: .auto), requestStart: 0)
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(), requestStart: 0)
         var updates = 0
         var last: GenerationMetrics?
         for (offset, event) in events.enumerated() {
@@ -219,7 +238,7 @@ struct StreamAccumulatorTests {
 
     @Test func buildsBlocksAndServerMetrics() throws {
         let events = try decodeFixture("llamacpp_reasoning", chunkSize: 64, decoder: OpenAIStreamDecoderAdapter())
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: .auto), requestStart: 0)
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(), requestStart: 0)
         var time = 0.1
         var changes: [AccumulatorChange] = []
         for event in events {
@@ -248,7 +267,7 @@ struct StreamAccumulatorTests {
     }
 
     @Test func clientMetricsWithoutServerTimings() {
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: .none), requestStart: 0)
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(enabled: false), requestStart: 0)
         _ = accumulator.apply(.started(completionID: nil, model: nil), now: 0)
         for index in 0..<11 {
             _ = accumulator.apply(.contentDelta("x"), now: 0.5 + Double(index) * 0.1)
@@ -266,7 +285,7 @@ struct StreamAccumulatorTests {
 
     @Test func tagsInContentBecomeThinkingBlock() throws {
         let events = try decodeFixture("tags_in_content", chunkSize: 3, decoder: OpenAIStreamDecoderAdapter())
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: .auto))
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter())
         for event in events { _ = accumulator.apply(event) }
         #expect(accumulator.blocks.first == .thinking("Reasoning text", duration: accumulator.blocks.first.flatMap {
             if case .thinking(_, let duration, _) = $0 { return duration } else { return nil }
@@ -275,8 +294,7 @@ struct StreamAccumulatorTests {
     }
 
     @Test func reclassifyEmitsBlocksReplaced() {
-        let format = ReasoningFormat.tags(open: "<think>", close: "</think>", mayStartInside: true)
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: format))
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(startsOpenWith: ("<think>", "</think>")))
         var changes: [AccumulatorChange] = []
         changes += accumulator.apply(.contentDelta("Reasoning first"))
         changes += accumulator.apply(.contentDelta("</think>Then answer"))
@@ -284,11 +302,5 @@ struct StreamAccumulatorTests {
         #expect(changes.contains { if case .blocksReplaced = $0 { return true } else { return false } })
         #expect(accumulator.blocks.first?.isThinking == true)
         #expect(accumulator.currentText == "Then answer")
-    }
-
-    @Test func continuingAppendsToExistingText() {
-        var accumulator = StreamAccumulator(continuing: [.text("Hello")], splitter: ReasoningSplitter(format: .none))
-        _ = accumulator.apply(.contentDelta(", world"))
-        #expect(accumulator.currentText == "Hello, world")
     }
 }

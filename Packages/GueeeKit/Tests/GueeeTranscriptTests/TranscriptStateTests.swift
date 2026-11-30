@@ -40,7 +40,6 @@ struct TranscriptStateTests {
             case .thinking: "thinking"
             case .markdown(let content): "md-\(content.row.kind)"
             case .toolCall: "tool"
-            case .promptProgress: "progress"
             case .notice: "notice"
             case .footer: "footer"
             }

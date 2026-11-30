@@ -21,6 +21,20 @@
                ReferencedContainer = "container:GUeeeChat.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "98E9FA783667B414C6DC3772"
+               BuildableName = "GUeeeChatUITests.xctest"
+               BlueprintName = "GUeeeChatUITests"
+               ReferencedContainer = "container:GUeeeChat.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -39,6 +53,17 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "98E9FA783667B414C6DC3772"
+               BuildableName = "GUeeeChatUITests.xctest"
+               BlueprintName = "GUeeeChatUITests"
+               ReferencedContainer = "container:GUeeeChat.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

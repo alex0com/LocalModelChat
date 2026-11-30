@@ -63,13 +63,11 @@ public struct ConnectionTester: Sendable {
 
     public var connection: ServerConnection
     public var apiKey: String?
-    public var profiles: ProfileRegistry
     public var http: HTTPClient
 
-    public init(connection: ServerConnection, apiKey: String?, profiles: ProfileRegistry, http: HTTPClient = URLSessionHTTPClient.shared) {
+    public init(connection: ServerConnection, apiKey: String?, http: HTTPClient = URLSessionHTTPClient.shared) {
         self.connection = connection
         self.apiKey = apiKey
-        self.profiles = profiles
         self.http = http
     }
 
@@ -124,7 +122,7 @@ public struct ConnectionTester: Sendable {
 
         // 1. Reachability
         update(.reachability) { $0.status = .running }
-        let reachURL = connection.engine.healthPath.map { connection.rootURL($0) } ?? connection.apiURL("/models")
+        let reachURL = connection.apiURL("/models")
         var reachRequest = URLRequest(url: reachURL)
         reachRequest.timeoutInterval = 10
         RequestHeaders.apply(to: &reachRequest, connection: connection, apiKey: apiKey)
@@ -138,13 +136,8 @@ public struct ConnectionTester: Sendable {
                 $0.durationMs = ms
                 $0.request = CurlRenderer.render(reachRequest)
                 $0.response = "HTTP \(response.statusCode)\n" + String(decoding: data.prefix(1000), as: UTF8.self)
-                if response.statusCode == 503 {
-                    $0.status = .warning
-                    $0.detail = "Server is up but still loading the model (HTTP 503)."
-                } else {
-                    $0.status = .passed
-                    $0.detail = "\(connection.hostDescription) answered in \(MetricsFormatter.duration(ms: ms))."
-                }
+                $0.status = .passed
+                $0.detail = "\(connection.hostDescription) answered in \(MetricsFormatter.duration(ms: ms))."
             }
         } catch {
             let mapped = InferenceError.from(error)
@@ -173,7 +166,7 @@ public struct ConnectionTester: Sendable {
             update(.models) {
                 $0.status = models.isEmpty ? .warning : .passed
                 $0.detail = models.isEmpty ? "The server listed no models." : "\(models.count) model\(models.count == 1 ? "" : "s"): " + models.prefix(4).map(\.displayName).joined(separator: ", ")
-                if let wanted = options.modelID, !wanted.isEmpty, !models.contains(where: { $0.id == wanted || $0.aliases.contains(wanted) }) {
+                if let wanted = options.modelID, !wanted.isEmpty, !models.contains(where: { $0.id == wanted }) {
                     $0.status = .warning
                     $0.detail += ". The selected model “\(wanted)” isn't in the list."
                 }
@@ -201,27 +194,22 @@ public struct ConnectionTester: Sendable {
 
         // 4. Capabilities
         update(.capabilities) { $0.status = .running }
-        let probe = await ServerProbe(connection: connection, apiKey: apiKey, http: http).probe(modelID: modelID)
-        let capabilities = probe.capabilities
-        let profile = profiles.resolve(modelID: modelID, explicitID: connection.profileID)
+        let listed = models.first { $0.id == modelID }
         update(.capabilities) {
             var parts: [String] = []
-            if let context = capabilities.contextLength(for: modelID) { parts.append("context \(MetricsFormatter.tokens(context))") }
-            if let vision = capabilities.vision { parts.append(vision ? "vision" : "no vision") }
-            if capabilities.isRouter { parts.append("router mode") }
-            if capabilities.serverToolsAvailable { parts.append("server tools") }
-            parts.append("profile: \(profile.displayName)")
+            if let context = listed?.contextLength { parts.append("context \(MetricsFormatter.tokens(context))") }
+            if let vision = listed?.supportsVision { parts.append(vision ? "images" : "no images") }
             $0.status = .passed
-            $0.detail = parts.joined(separator: " · ")
+            $0.detail = parts.isEmpty ? "The model list doesn't say; the model's settings decide." : parts.joined(separator: " · ")
         }
 
         // 5. Chat
         update(.chat) { $0.status = .running }
-        var settings = EffectiveSettings(profile: profile)
-        settings.sampling[.maxTokens] = ResolvedValue(value: .int(profile.thinkingControl.alwaysThinks ? 1024 : 128), source: .connection)
-        settings.thinking = profile.thinkingControl.alwaysThinks ? .low : .default
+        // Room for a short thought: thinking models think even about "OK".
+        var settings = EffectiveSettings()
+        settings.sampling[.maxTokens] = ResolvedValue(value: .int(1024), source: .connection)
         let chatRequest = ChatRequest(model: modelID, messages: [.text(.user, "Reply with the single word OK.")], settings: settings)
-        let chat = await runStream(provider: provider, request: chatRequest, profile: profile)
+        let chat = await runStream(provider: provider, request: chatRequest)
         update(.chat) {
             $0.request = (try? provider.makeURLRequest(chatRequest)).map { CurlRenderer.render($0) }
             switch chat {
@@ -243,7 +231,7 @@ public struct ConnectionTester: Sendable {
         // 6. Vision
         if options.testVision {
             update(.vision) { $0.status = .running }
-            if capabilities.vision == false {
+            if listed?.supportsVision == false {
                 update(.vision) {
                     $0.status = .skipped
                     $0.detail = "The server reports no vision support for this model."
@@ -251,13 +239,13 @@ public struct ConnectionTester: Sendable {
             } else {
                 let message = ChatMessage(role: .user, content: [.text("What color is this image? Answer in one word."), .image(data: CurlRenderer.tinyPNG, mimeType: "image/png")])
                 let request = ChatRequest(model: modelID, messages: [message], settings: settings)
-                let result = await runStream(provider: provider, request: request, profile: profile)
+                let result = await runStream(provider: provider, request: request)
                 update(.vision) {
                     switch result {
                     case .failure(let error):
                         $0.status = .failed
                         $0.detail = error.localizedDescription
-                        $0.hint = "Vision needs a multimodal model (llama.cpp: --mmproj)."
+                        $0.hint = "Images need a model that takes them, and a server started with its vision part."
                     case .success(let outcome):
                         $0.status = .passed
                         $0.detail = "Answered: “\(outcome.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))”"
@@ -275,16 +263,14 @@ public struct ConnectionTester: Sendable {
                 settings: settings,
                 tools: [CurlRenderer.exampleTool]
             )
-            let result = await runStream(provider: provider, request: request, profile: profile)
+            let result = await runStream(provider: provider, request: request)
             update(.toolCalling) {
                 $0.request = (try? provider.makeURLRequest(request)).map { CurlRenderer.render($0) }
                 switch result {
                 case .failure(let error):
                     $0.status = .failed
                     $0.detail = error.localizedDescription
-                    $0.hint = connection.engine == .llamaCpp
-                        ? "Start llama-server with --jinja to enable tool calling."
-                        : (connection.engine == .vllm ? "Start vLLM with --enable-auto-tool-choice --tool-call-parser <parser>." : error.recoverySuggestion)
+                    $0.hint = error.recoverySuggestion ?? "The server may need tool calling turned on for this model."
                 case .success(let outcome):
                     if let call = outcome.toolCalls.first {
                         $0.status = .passed
@@ -292,7 +278,7 @@ public struct ConnectionTester: Sendable {
                     } else {
                         $0.status = .warning
                         $0.detail = "The model answered without calling the tool."
-                        $0.hint = connection.engine == .llamaCpp ? "llama-server needs --jinja for tool calls." : "The server may not parse tool calls for this model."
+                        $0.hint = "The server may not parse tool calls for this model."
                     }
                 }
             }
@@ -307,8 +293,8 @@ public struct ConnectionTester: Sendable {
         var metrics: GenerationMetrics
     }
 
-    private func runStream(provider: InferenceProvider, request: ChatRequest, profile: ModelProfile) async -> Result<StreamOutcome, InferenceError> {
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: profile.reasoning))
+    private func runStream(provider: InferenceProvider, request: ChatRequest) async -> Result<StreamOutcome, InferenceError> {
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter())
         var viaField = false
         do {
             for try await event in provider.stream(request) {

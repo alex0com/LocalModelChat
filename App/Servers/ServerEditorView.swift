@@ -37,7 +37,7 @@ struct ServerEditorView: View {
     }
 
     private var binding: Binding<ServerConnection> {
-        Binding(get: { draft ?? ServerConnection.preset(.genericOpenAI) }, set: { draft = $0 })
+        Binding(get: { draft ?? ServerConnection.openAICompatible(baseURL: URL(string: "http://localhost")!) }, set: { draft = $0 })
     }
 
     @ViewBuilder
@@ -49,14 +49,11 @@ struct ServerEditorView: View {
                     TextField("Name", text: connection.name)
                         .multilineTextAlignment(.trailing)
                 }
-                Picker("Engine", selection: connection.engine) {
-                    ForEach(EngineKind.allCases) { Text($0.displayName).tag($0) }
-                }
-                .onChange(of: connection.wrappedValue.engine) { _, engine in
-                    draft?.apiStyle = engine.defaultAPIStyle
+                Picker("API", selection: connection.apiStyle) {
+                    ForEach(APIStyle.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 LabeledContent("URL") {
-                    TextField("http://192.168.1.20:8080", text: $urlText)
+                    TextField("http://192.168.1.20:8000", text: $urlText)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -114,15 +111,6 @@ struct ServerEditorView: View {
             }
 
             Section {
-                Picker("Model Profile", selection: connection.profileID) {
-                    Text("Automatic").tag(String?.none)
-                    ForEach(app.profiles.all) { profile in
-                        Text(profile.displayName).tag(String?.some(profile.id))
-                    }
-                }
-                Picker("Defaults", selection: connection.defaultsPolicy) {
-                    ForEach(DefaultsPolicy.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
                 Picker("Images", selection: connection.supportsImages) {
                     Text("Automatic").tag(Bool?.none)
                     Text("Supported").tag(Bool?.some(true))
@@ -134,23 +122,21 @@ struct ServerEditorView: View {
                     Text("Not Supported").tag(Bool?.some(false))
                 }
             } header: {
-                Text("Model Defaults")
+                Text("Models")
             } footer: {
-                Text("A model profile holds recommended settings from the model card. “Defaults” decides whether the server's reported settings or the profile win when you haven't set a value.")
+                Text("Automatic uses what the server's model list says, and allows images and tools when it doesn't say.")
             }
 
             Section {
-                NavigationLink("Sampling & Thinking") {
+                NavigationLink("Sampling and System Prompt") {
                     Form {
                         SettingsLevelSections(
                             sampling: connection.wrappedValue.sampling,
-                            thinking: connection.wrappedValue.thinking.level == .default ? nil : connection.wrappedValue.thinking.level,
+                            thinking: nil,
                             systemPrompt: connection.wrappedValue.systemPrompt,
                             extraJSON: connection.wrappedValue.extraBodyJSON,
                             effective: nil,
-                            engine: connection.wrappedValue.engine,
                             onSampling: { key, value in draft?.sampling[key] = value },
-                            onThinking: { draft?.thinking.level = $0 ?? .default },
                             onSystemPrompt: { draft?.systemPrompt = $0 },
                             onExtraJSON: { draft?.extraBodyJSON = $0 }
                         )
@@ -164,7 +150,7 @@ struct ServerEditorView: View {
                     ), in: 1...60)
                 }
             } footer: {
-                Text("Server defaults apply to every model on this server. Each model and chat can override them.")
+                Text("Server settings apply to every model on this server. Each model and chat can override them; thinking is set per model.")
             }
 
             Section("Diagnostics") {
@@ -195,12 +181,12 @@ struct ServerEditorView: View {
 
     private var keyPlaceholder: String {
         if draft?.apiKeyRef != nil, !keyChanged { return "Saved (enter a new key to replace it)" }
-        return draft?.engine.requiresAPIKey == true ? "API key (required)" : "API key (optional)"
+        return draft?.requiresAPIKey == true ? "API key (required)" : "API key (optional)"
     }
 
     /// The draft with the typed URL applied (for Test and curl).
     private var currentDraft: ServerConnection {
-        var connection = draft ?? ServerConnection.preset(.genericOpenAI)
+        var connection = draft ?? ServerConnection.openAICompatible(baseURL: URL(string: "http://localhost")!)
         if let normalized = URLBuilder.normalize(urlText, defaultPrefix: connection.apiPrefix) {
             connection.baseURL = normalized.base
         }
@@ -289,7 +275,7 @@ struct ConnectionTestView: View {
     private func run() {
         isRunning = true
         steps = []
-        let tester = ConnectionTester(connection: connection, apiKey: apiKey, profiles: app.profiles)
+        let tester = ConnectionTester(connection: connection, apiKey: apiKey)
         let options = ConnectionTester.Options(modelID: modelID, testVision: testVision, testToolCalling: testTools)
         Task {
             for await update in tester.run(options) {
@@ -417,10 +403,10 @@ struct CurlView: View {
     }
 
     private var examples: [CurlExample] {
-        let modelID = app.listedWorkspaces(for: connection.id).first?.modelID
-        let profile = app.profiles.resolve(modelID: modelID, explicitID: connection.profileID)
-        let settings = (try? SettingsResolver(connection: connection, profile: profile).resolve())
-            ?? EffectiveSettings(sampling: [:], thinking: .default, profile: profile)
+        let workspace = app.listedWorkspaces(for: connection.id).first
+        let settings = (try? SettingsResolver(connection: connection, thinkingTemplate: workspace?.thinkingTemplate).resolve())
+            ?? EffectiveSettings(thinkingTemplate: workspace?.thinkingTemplate)
+        let modelID = workspace?.modelID
         return CurlRenderer.examples(connection: connection, apiKey: apiKey, model: modelID, settings: settings, revealKey: revealKey)
     }
 }

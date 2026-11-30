@@ -1,4 +1,5 @@
 import GueeeCore
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,6 +10,7 @@ struct ChatView: View {
     @Bindable var navigator: Navigator
 
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var presentation = ChatPresentation()
     @State private var renaming = false
     @State private var renameText = ""
@@ -75,9 +77,16 @@ struct ChatView: View {
                 }
             }
         }
-        .inspector(isPresented: $navigator.isInspectorPresented) {
+        // A column on iPad, a sheet on iPhone. The inspector only has content while it's open:
+        // a hidden inspector's title and toolbar would otherwise replace the chat's.
+        .inspector(isPresented: inspectorBinding(sheet: false)) {
+            if sizeClass != .compact, navigator.isInspectorPresented {
+                InspectorView(workspace: workspace, controller: controller, navigator: navigator)
+                    .inspectorColumnWidth(min: 300, ideal: 340, max: 420)
+            }
+        }
+        .sheet(isPresented: inspectorBinding(sheet: true)) {
             InspectorView(workspace: workspace, controller: controller, navigator: navigator)
-                .inspectorColumnWidth(min: 300, ideal: 340, max: 420)
                 .presentationDetents([.medium, .large])
         }
         .sheet(item: Binding(get: { presentation.selectTextMessageID.map(IdentifiedUUID.init) }, set: { presentation.selectTextMessageID = $0?.id })) { item in
@@ -91,6 +100,15 @@ struct ChatView: View {
                 controller.saveEdit(item.id, text: text)
             }
         }
+        .sheet(item: $presentation.viewingAttachment) { sent in
+            TextAttachmentEditor(
+                attachment: sent.attachment,
+                save: { controller.saveAttachmentEdit(sent.messageID, attachmentID: sent.id, text: $0) },
+                send: { controller.editAttachmentAndResend(sent.messageID, attachmentID: sent.id, text: $0) },
+                isBusy: controller.isGenerating
+            )
+        }
+        .quickLookPreview($presentation.quickLookURL)
         .sheet(item: Binding(get: { presentation.shareText.map(IdentifiedString.init) }, set: { presentation.shareText = $0?.value })) { item in
             ShareSheet(items: [item.value])
                 .presentationDetents([.medium, .large])
@@ -125,6 +143,14 @@ struct ChatView: View {
                 app.toast = Toast(message: error.localizedDescription + (error.recoverySuggestion.map { "\n" + $0 } ?? ""), isError: true)
             }
         }
+    }
+
+    /// The inspector shows as a sheet in compact width and as a column otherwise.
+    private func inspectorBinding(sheet: Bool) -> Binding<Bool> {
+        Binding(
+            get: { navigator.isInspectorPresented && (sizeClass == .compact) == sheet },
+            set: { if (sizeClass == .compact) == sheet { navigator.isInspectorPresented = $0 } }
+        )
     }
 
     private var subtitle: String {
@@ -192,14 +218,10 @@ private struct ModelMissingCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("\(workspace.connection.name) doesn't list \(workspace.displayName) right now.", systemImage: "exclamationmark.triangle")
                 .font(.subheadline)
-            Text("Your chats are still here. Load the model on the server, or continue this chat with another model.")
+            Text("Your chats are still here. Start the model on the server, or continue this chat with another model.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             HStack {
-                if workspace.capabilities.isRouter {
-                    Button("Load Model") { workspace.loadModel() }
-                        .buttonStyle(.borderedProminent)
-                }
                 Button("Continue with Another Model…") {
                     navigator.sheet = .continueWithModel(conversationID: conversationID, workspaceID: workspace.workspace.id)
                 }
@@ -241,7 +263,7 @@ private struct EmptyChatView: View {
                 Text(workspace.displayName)
                     .font(.title2.weight(.semibold))
                     .multilineTextAlignment(.center)
-                Text("\(workspace.connection.name) · \(workspace.connection.engine.displayName)")
+                Text(workspace.connection.name)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -277,9 +299,14 @@ struct Badge: View {
     let symbol: String
 
     var body: some View {
-        Label(text, systemImage: symbol)
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+            Text(text)
+        }
             .font(.caption.weight(.medium))
-            .padding(.horizontal, 10)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(Color.accentColor.opacity(0.12), in: Capsule())
             .foregroundStyle(.tint)

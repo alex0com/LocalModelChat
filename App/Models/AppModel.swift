@@ -22,7 +22,7 @@ struct ServerState: Equatable {
 }
 
 /// App-wide state shared by every window: storage, servers, workspaces (one per server and
-/// model), MCP servers, profiles and settings.
+/// model), MCP servers and settings.
 @MainActor
 @Observable
 final class AppModel {
@@ -43,7 +43,6 @@ final class AppModel {
     private(set) var servers: [UUID: ServerState] = [:]
     private(set) var mcpServers: [MCPServerConfig] = []
     private(set) var mcpStates: [UUID: MCPServerState] = [:]
-    private(set) var profiles = ProfileRegistry.bundled()
     private(set) var isLoaded = false
     var startupError: String?
     var toast: Toast?
@@ -77,10 +76,6 @@ final class AppModel {
             conversationCounts = try await database.conversationCounts()
             deletedConversations = try await database.allDeletedConversations()
             mcpServers = try await database.mcpServers()
-            profiles = ProfileRegistry.bundled(
-                custom: try await database.customProfiles(),
-                hiddenBuiltInIDs: try await database.hiddenProfileIDs()
-            )
         } catch {
             startupError = error.localizedDescription
         }
@@ -377,22 +372,6 @@ final class AppModel {
             }
         }
         return result
-    }
-
-    // MARK: Profiles
-
-    func saveCustomProfiles(_ profiles: [ModelProfile]) async {
-        try? await database.saveCustomProfiles(profiles)
-        var registry = self.profiles
-        registry.setCustom(profiles)
-        self.profiles = registry
-    }
-
-    func setHiddenBuiltInProfiles(_ ids: Set<String>) async {
-        try? await database.saveHiddenProfileIDs(ids)
-        var registry = self.profiles
-        registry.setHiddenBuiltInIDs(ids)
-        self.profiles = registry
     }
 
     // MARK: Settings

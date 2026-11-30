@@ -455,7 +455,7 @@ public enum MCPConnectionError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .stdioUnsupported:
-            "This server runs as a local program (stdio), which iPhone and iPad can't start. Run it behind an HTTP bridge, or start llama-server with --mcp-servers-config and use its server tools."
+            "This server runs as a local program (stdio), which iPhone and iPad can't start. Run it behind an HTTP bridge."
         }
     }
 }

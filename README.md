@@ -8,7 +8,8 @@ GUeeeChat is a chat app for iPhone and iPad that talks to large language models 
 a server: your Mac or PC, another machine on your network, or a cloud API. It doesn't run models
 itself.
 
-> **Early version.** The app hasn't been compiled yet. See [docs/HANDOFF.md](docs/HANDOFF.md).
+> **Early version.** The app runs in the iOS 27 Simulator and on devices with a development
+> build. See [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ## How it's organized
 
@@ -16,23 +17,39 @@ itself.
 - **Models**: each model you open on a server gets its own list of chats and its own settings.
   There is exactly one such workspace per server and model.
 - **Chats** stream replies with Markdown, code, math, thinking blocks, tool calls and speed
-  statistics. Edit, regenerate and continue keep old versions as branches.
+  statistics. Editing and regenerating keep old versions as branches.
 
 On iPhone, the app is a stack: Models → Chats → Chat. On iPad it's three columns with a settings
 column on the right, and each model can open in its own window.
 
 ## Servers
 
-| Server | API |
-|---|---|
-| llama.cpp | OpenAI chat completions, plus `/props`, `/health`, router model loading, server tools |
-| vLLM, mlx_lm, mlx-vlm, DwarfStar 4, LM Studio, Ollama, OpenAI | OpenAI chat completions |
-| Anthropic | Anthropic Messages API |
-| Other servers | OpenAI chat completions |
+GUeeeChat speaks two APIs:
 
-Your iPhone or iPad must reach the server over the network. Start local servers so they listen on
-the network, for example `llama-server -m model.gguf --jinja --host 0.0.0.0`. The app can look for
-servers on your Wi-Fi.
+- **OpenAI-compatible** (`/v1/chat/completions`): OpenAI, and any server that offers this API on
+  your network or in the cloud.
+- **Anthropic** (`/v1/messages`).
+
+Add a server by its address, for example `192.168.1.20:8000/v1`, the same one other apps use. Your
+iPhone or iPad must reach it over the network, so start the server so it listens on the network
+(not only on localhost).
+
+Requests carry only what you set: sampling values that aren't set aren't sent, and the server
+uses its own defaults. The standard sampling fields are offered, plus `top_k`, `min_p` and
+`repetition_penalty`, which most self-hosted servers accept. Anything else can go in Extra JSON.
+
+## Thinking
+
+Reasoning is shown when the server streams it separately (`reasoning_content`, `reasoning`) or
+inside common tags (`<think>`, `<seed:think>`, gpt-oss channels…).
+
+Without more information, Thinking offers Off, Low, Medium and High, sent as `reasoning_effort`.
+For a model's own switch, give the app its chat template: a Hugging Face model name or link, or
+the pasted template. The app renders the template with candidate values to find the variable that
+switches thinking (`enable_thinking`, `thinking`, `reasoning_effort`, `thinking_budget`, or
+`/think` in the system prompt), the values it accepts, its default, and whether it opens the
+reasoning tag itself. Thinking then offers those options and sends them in
+`chat_template_kwargs`. Nothing else is taken from the template.
 
 ## Tools (MCP)
 
@@ -76,7 +93,18 @@ Some tests start the mock servers in `Tools/MockServer` and `Tools/MockMCP` (Pyt
 server also lets you try the app without a model; the iOS Simulator reaches the Mac's `127.0.0.1`:
 
 ```sh
-python3 Tools/MockServer/mock_server.py --engine llamacpp --port 8080 --vision --tps 80
+python3 Tools/MockServer/mock_server.py --port 8080 --vision --tps 80
+```
+
+The `GUeeeChatUITests` target walks the app against that mock server: add the server, chat,
+thinking, text attachments and the chat settings. It starts from a fresh install, so uninstall the
+app first. Pass a server address to run the same flow against a real server instead:
+
+```sh
+xcrun simctl uninstall <simulator-id> local.gueee.GUeeeChat
+xcodebuild -project GUeeeChat.xcodeproj -scheme GUeeeChat \
+  -destination 'platform=iOS Simulator,id=<simulator-id>' test
+# against a real server: prefix with TEST_RUNNER_SERVER_ADDRESS=192.168.1.20:8000/v1
 ```
 
 ## Project structure
@@ -100,6 +128,7 @@ work.
 | [GRDB.swift](https://github.com/groue/GRDB.swift) | SQLite database | MIT |
 | [swift-markdown](https://github.com/swiftlang/swift-markdown) | Markdown parser | Apache 2.0 |
 | [MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) | MCP client | MIT / Apache 2.0 |
+| [swift-jinja](https://github.com/huggingface/swift-jinja) | Reading chat templates | Apache 2.0 |
 | [SwiftMath](https://github.com/mgriebling/SwiftMath) | Math (LaTeX) | MIT |
 | [swift-log](https://github.com/apple/swift-log) | Log messages | Apache 2.0 |
 

@@ -7,16 +7,11 @@ public struct TranscriptOptions: Sendable, Hashable {
     public var renderUserMarkdown: Bool
     public var renderMath: Bool
     public var showStats: Bool
-    public var enableContinue: Bool
-    /// The connection supports llama.cpp's stop-reasoning control.
-    public var canStopReasoning: Bool
 
-    public init(renderUserMarkdown: Bool = true, renderMath: Bool = true, showStats: Bool = true, enableContinue: Bool = true, canStopReasoning: Bool = false) {
+    public init(renderUserMarkdown: Bool = true, renderMath: Bool = true, showStats: Bool = true) {
         self.renderUserMarkdown = renderUserMarkdown
         self.renderMath = renderMath
         self.showStats = showStats
-        self.enableContinue = enableContinue
-        self.canStopReasoning = canStopReasoning
     }
 }
 
@@ -57,7 +52,6 @@ public struct TranscriptState: Sendable {
     private var engines: [String: IncrementalMarkdown] = [:]
     private var tree = MessageTree([])
     private var streaming: Set<UUID> = []
-    private var progress: [UUID: PromptProgress] = [:]
     private var toolResults: [String: ToolResult] = [:]
 
     public static let pageSize = 40
@@ -82,10 +76,9 @@ public struct TranscriptState: Sendable {
     // MARK: Full load
 
     /// Replaces everything (conversation opened, branch switched, options changed).
-    public mutating func load(tree: MessageTree, leafID: UUID?, streaming: Set<UUID> = [], progress: [UUID: PromptProgress] = [:]) -> TranscriptUpdate {
+    public mutating func load(tree: MessageTree, leafID: UUID?, streaming: Set<UUID> = []) -> TranscriptUpdate {
         self.tree = tree
         self.streaming = streaming
-        self.progress = progress
         path = tree.path(to: leafID)
         windowStart = max(0, displayedCountStart(for: path))
         rebuildToolResults()
@@ -139,8 +132,7 @@ public struct TranscriptState: Sendable {
     public mutating func update(
         messages changed: [Message],
         leafID: UUID?,
-        streaming: Set<UUID>,
-        progress: [UUID: PromptProgress] = [:]
+        streaming: Set<UUID>
     ) -> TranscriptUpdate {
         for message in changed { tree.upsert(message) }
         let newPath = tree.path(to: leafID)
@@ -148,11 +140,10 @@ public struct TranscriptState: Sendable {
         let newIDs = newPath.map(\.id)
         let streamingChanged = streaming != self.streaming
         self.streaming = streaming
-        self.progress = progress
 
         // A branch switch or deletion: rebuild.
         guard newIDs.count >= oldIDs.count, Array(newIDs.prefix(oldIDs.count)) == oldIDs else {
-            return load(tree: tree, leafID: leafID, streaming: streaming, progress: progress)
+            return load(tree: tree, leafID: leafID, streaming: streaming)
         }
         path = newPath
         rebuildToolResults()
@@ -166,7 +157,6 @@ public struct TranscriptState: Sendable {
         if streamingChanged {
             for message in path[windowStart...] where message.role == .assistant { dirty.insert(message.id) }
         }
-        for id in progress.keys { dirty.insert(id) }
 
         var steps: [TranscriptUpdate.Step] = []
         var reloadedIDs = Set<String>()
@@ -204,7 +194,7 @@ public struct TranscriptState: Sendable {
         engines = [:]
         let leaf = path.last?.id
         let saved = windowStart
-        let update = load(tree: tree, leafID: leaf, streaming: streaming, progress: progress)
+        let update = load(tree: tree, leafID: leaf, streaming: streaming)
         if saved < windowStart {
             windowStart = saved
             rows = []
@@ -331,11 +321,6 @@ public struct TranscriptState: Sendable {
         rows.append(TranscriptRow(id: "\(id)/header", messageID: message.id, kind: .assistantHeader(header),
                                   signature: TranscriptRow.signature { $0.combine(header) }))
 
-        if isStreaming, let progress = progress[message.id], message.blocks.isEmpty, message.toolCalls.isEmpty {
-            rows.append(TranscriptRow(id: "\(id)/progress", messageID: message.id, kind: .promptProgress(progress),
-                                      signature: TranscriptRow.signature { $0.combine(progress) }))
-        }
-
         let lastBlockIndex = message.blocks.indices.last
         for (index, block) in message.blocks.enumerated() {
             switch block {
@@ -345,14 +330,12 @@ public struct TranscriptState: Sendable {
                     blockIndex: index,
                     text: text,
                     isStreaming: blockStreaming,
-                    duration: duration,
-                    canStop: blockStreaming && options.canStopReasoning && message.completionID != nil
+                    duration: duration
                 )
                 rows.append(TranscriptRow(id: "\(id)/think/\(index)", messageID: message.id, kind: .thinking(content), signature: TranscriptRow.signature { hasher in
                     hasher.combine(text.utf8.count)
                     hasher.combine(blockStreaming)
                     hasher.combine(duration != nil)
-                    hasher.combine(content.canStop)
                 }))
             case .text(let text):
                 let key = "\(id)/text/\(index)"
@@ -392,7 +375,6 @@ public struct TranscriptState: Sendable {
             isStreaming: isStreaming,
             state: message.state,
             branch: branchInfo,
-            canContinue: options.enableContinue && !isStreaming && message.toolCalls.isEmpty && (message.state == .stopped || message.metrics.map { _ in true } ?? false),
             hasReasoning: message.hasReasoning,
             modelID: message.modelID
         )

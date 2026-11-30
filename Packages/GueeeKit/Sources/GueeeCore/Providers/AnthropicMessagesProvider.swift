@@ -43,8 +43,7 @@ public struct AnthropicRequestBuilder: Sendable {
         if !system.isEmpty { body["system"] = .string(system) }
         body["messages"] = .array(Self.messagesJSON(request.messages.filter { $0.role != .system }, supportsVision: request.supportsVision))
 
-        let thinkingBudget = settings.thinking.isEnabled == true ? settings.thinking.anthropicBudgetTokens : nil
-        if let budget = thinkingBudget {
+        if let budget = ThinkingRequest.anthropicBudget(choice: settings.thinking) {
             body["thinking"] = ["type": "enabled", "budget_tokens": .int(budget)]
             maxTokens = max(maxTokens, budget + 4096)
         } else {

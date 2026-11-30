@@ -24,7 +24,7 @@ enum RequestHeaders {
     }
 }
 
-/// Builds `/v1/chat/completions` request bodies for any OpenAI-compatible engine.
+/// Builds `/v1/chat/completions` request bodies for OpenAI and OpenAI-compatible servers.
 public struct OpenAIRequestBuilder: Sendable {
     public var connection: ServerConnection
     public var apiKey: String?
@@ -44,10 +44,8 @@ public struct OpenAIRequestBuilder: Sendable {
     }
 
     public func body(for request: ChatRequest) throws -> JSONValue {
-        let engine = connection.engine
-        let capabilities = engine.capabilities
         let settings = request.settings
-        let thinking = ThinkingTranslator.translate(level: settings.thinking, profile: settings.profile, engine: engine)
+        let thinking = ThinkingRequest.openAI(choice: settings.thinking, template: settings.thinkingTemplate)
 
         var messages = request.messages
         if let suffix = thinking.systemPromptSuffix {
@@ -59,43 +57,23 @@ public struct OpenAIRequestBuilder: Sendable {
         }
 
         var body: [String: JSONValue] = [
-            "messages": .array(Self.messagesJSON(messages, supportsVision: request.supportsVision, engine: engine)),
+            "messages": .array(Self.messagesJSON(messages, supportsVision: request.supportsVision, sendReasoning: !connection.isOpenAI)),
             "stream": .bool(request.stream),
         ]
         if let model = request.model, !model.isEmpty { body["model"] = .string(model) }
-        if request.stream && capabilities.streamOptionsUsage {
+        if request.stream {
             body["stream_options"] = ["include_usage": true]
         }
 
-        for (key, value) in settings.sentSampling.values where capabilities.samplingKeys.contains(key) {
-            if key == .maxTokens {
-                let tokens = value.normalized(for: .maxTokens)
-                if case .int(let count) = tokens, count <= 0 {
-                    if engine == .llamaCpp { body[capabilities.wireName(for: key)] = .int(-1) }
-                    continue
-                }
-            }
-            body[capabilities.wireName(for: key)] = value.normalized(for: key).jsonValue
+        for (key, value) in settings.sentSampling.values {
+            let name = key == .maxTokens && connection.isOpenAI ? "max_completion_tokens" : key.rawValue
+            body[name] = value.normalized(for: key).jsonValue
         }
 
         for (key, value) in thinking.body { body[key] = value }
 
-        if capabilities.llamaCppExtras {
-            body["reasoning_format"] = .string(request.disableReasoningParsing ? "none" : "auto")
-            if request.stream {
-                body["return_progress"] = true
-                body["reasoning_control"] = true
-                body["sse_ping_interval"] = 1
-            }
-        }
-
         if !request.tools.isEmpty {
             body["tools"] = .array(request.tools.map(\.openAIJSON))
-        }
-
-        if request.continueFinalMessage && capabilities.continueFinalMessage {
-            body["continue_final_message"] = true
-            body["add_generation_prompt"] = false
         }
 
         var result = JSONValue.object(body)
@@ -105,8 +83,9 @@ public struct OpenAIRequestBuilder: Sendable {
         return result
     }
 
-    /// OpenAI chat messages. Reasoning sent back uses `reasoning_content` on llama.cpp and inline `<think>` tags elsewhere.
-    public static func messagesJSON(_ messages: [ChatMessage], supportsVision: Bool, engine: EngineKind) -> [JSONValue] {
+    /// OpenAI chat messages. Earlier reasoning goes back as `reasoning_content`, and the model's
+    /// chat template decides whether to use it (most keep it only during a tool-call loop).
+    public static func messagesJSON(_ messages: [ChatMessage], supportsVision: Bool, sendReasoning: Bool) -> [JSONValue] {
         messages.map { message in
             var object: [String: JSONValue] = ["role": .string(message.role.rawValue)]
             switch message.role {
@@ -120,13 +99,9 @@ public struct OpenAIRequestBuilder: Sendable {
                     object["content"] = .string(parts.compactMap { if case .text(let text) = $0 { return text } else { return nil } }.joined(separator: "\n\n"))
                 }
             case .assistant:
-                var text = message.text
-                if let reasoning = message.reasoning, !reasoning.isEmpty {
-                    if engine == .llamaCpp {
-                        object["reasoning_content"] = .string(reasoning)
-                    } else {
-                        text = "<think>\n\(reasoning)\n</think>\n\n" + text
-                    }
+                let text = message.text
+                if sendReasoning, let reasoning = message.reasoning, !reasoning.isEmpty {
+                    object["reasoning_content"] = .string(reasoning)
                 }
                 if !message.toolCalls.isEmpty {
                     object["content"] = text.isEmpty ? .null : .string(text)
@@ -160,9 +135,8 @@ public struct OpenAIRequestBuilder: Sendable {
 
 /// Turns OpenAI-compatible stream chunks into `StreamEvent`s.
 ///
-/// Accepts the field variants used by different engines: `reasoning_content` (llama.cpp,
-/// LM Studio), `reasoning` (vLLM, Ollama), `thinking`; `timings` and `prompt_progress`
-/// (llama.cpp); `timings.predicted_per_second` (mlx-vlm); usage in a trailing chunk.
+/// Accepts the reasoning field names servers use (`reasoning_content`, `reasoning`, `thinking`),
+/// usage in a trailing chunk, and `timings` when a server sends them.
 public struct OpenAIStreamDecoder: Sendable {
     private var started = false
     private var finishReason: String?
@@ -186,14 +160,6 @@ public struct OpenAIStreamDecoder: Sendable {
         if !started {
             started = true
             events.append(.started(completionID: json["id"]?.stringValue, model: json["model"]?.stringValue))
-        }
-        if let progress = json["prompt_progress"], let total = progress["total"]?.intValue {
-            events.append(.promptProgress(PromptProgress(
-                processed: progress["processed"]?.intValue ?? 0,
-                total: total,
-                cached: progress["cache"]?.intValue ?? 0,
-                elapsedMs: progress["time_ms"]?.doubleValue ?? 0
-            )))
         }
         if let choice = json["choices"]?[0] {
             let delta = choice["delta"] ?? choice["message"]
@@ -259,7 +225,7 @@ public struct OpenAIStreamDecoder: Sendable {
     }
 }
 
-/// `/v1/chat/completions` provider. The default for every engine.
+/// `/v1/chat/completions` provider.
 public struct OpenAIChatProvider: InferenceProvider {
     public var connection: ServerConnection
     public var apiKey: String?
@@ -295,7 +261,8 @@ public struct OpenAIChatProvider: InferenceProvider {
     }
 }
 
-/// Parses `/v1/models` responses (OpenAI, llama.cpp router, vLLM, Ollama, LM Studio, mlx).
+/// Parses `/v1/models` responses, including the optional context length and input types some
+/// servers add to each entry.
 /// Models come back sorted by ID; servers list them in arbitrary order.
 public enum ModelListParser {
     public static func parse(_ data: Data) throws -> [RemoteModel] {
@@ -308,14 +275,11 @@ public enum ModelListParser {
                 ?? entry["context_length"]?.intValue
                 ?? entry["meta"]?["n_ctx_train"]?.intValue
                 ?? entry["max_context_length"]?.intValue
-            if let status = entry["status"] {
-                let value = status["value"]?.stringValue ?? status.stringValue
-                model.loadState = value.flatMap(ModelLoadState.init(rawValue:)) ?? .unknown
-            } else if let loaded = entry["loaded"]?.boolValue {
-                model.loadState = loaded ? .loaded : .unloaded
-            }
-            model.aliases = entry["aliases"]?.arrayValue?.compactMap(\.stringValue) ?? []
             model.inputModalities = entry["architecture"]?["input_modalities"]?.arrayValue?.compactMap(\.stringValue)
+                ?? entry["input_modalities"]?.arrayValue?.compactMap(\.stringValue)
+            if model.inputModalities == nil, let capabilities = entry["capabilities"], let image = capabilities["image"]?.boolValue ?? capabilities["vision"]?.boolValue {
+                model.inputModalities = image ? ["text", "image"] : ["text"]
+            }
             return model
         }
         .sorted { ModelNameFormatter.precedes($0.id, $1.id) }

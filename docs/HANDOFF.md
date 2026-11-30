@@ -1,22 +1,52 @@
-# Handoff: from the cloud container to the Mac
+# Handoff
 
-GUeeeChat was written in a Linux container. The `GueeeKit` package builds and its tests pass
-there; **the iOS app has never been compiled**. This page lists what's verified, what isn't, and
-where to start on the Mac.
+GUeeeChat was written in a Linux container and first built on a Mac (macOS 27.2, Xcode 27.2,
+iOS 27.2 SDK) on 2026-11-30. This page lists what's verified, what isn't, and what's next.
 
 ## What's verified
 
-`Packages/GueeeKit` builds and passes its tests on Linux (Swift 6.2.1, Swift 6 language mode,
-complete concurrency checking): **147 tests in 25 suites**.
+**Package.** `Packages/GueeeKit` builds and passes its tests on macOS (Swift 6 language mode,
+complete concurrency checking): **160 tests in 26 suites**.
 
 | Module | Origin | Covered by tests |
 |---|---|---|
-| `GueeeCore` | goooeee's `GoooeeeCore`, adapted | Request building per engine, SSE parsing, reasoning splitting at every chunk boundary, metrics, settings resolution, curl rendering, connection tester, persistence with full-text search, chat engine and agentic loop; **new:** one workspace per (server, model), remove/recover, server delete cascade, Continue with Another Model, LAN discovery |
+| `GueeeCore` | goooeee's `GoooeeeCore`, reduced | OpenAI-compatible and Anthropic request building, SSE parsing of each server's stream style, reasoning splitting at every chunk boundary, thinking from chat templates (13 real templates), template download sources, metrics, settings resolution, curl rendering, connection tester, persistence with full-text search, chat engine and agentic loop, one workspace per (server, model), remove/recover, server delete cascade, Continue with Another Model, data saved by earlier builds |
 | `GueeeMCP` | goooeee's `GoooeeeMCP` | Tools, progress, prompts, resources, reconnects, malformed output, timeouts (tests use the stdio mock server, which only runs on macOS/Linux) |
 | `GueeeMarkdown` | unchanged | Incremental markdown, math protection, highlighter, code file names |
 | `GueeeTranscript` | unchanged | Row building, signatures, paging, diffs |
 
-Run them on the Mac with `cd Packages/GueeeKit && swift test`.
+**App.** Builds for the iOS 27.2 Simulator and for devices with no errors or warnings. The
+`GUeeeChatUITests` smoke test passes on iPhone 18 Pro and iPad Pro 11-inch (M5) simulators
+against the mock server: add a server by address → streamed Markdown reply → thinking → long
+paste becomes a text attachment → attachment editor → chat settings ("Next Request Sends") →
+Thinking Off sent as `reasoning_effort` → paste a chat template → its Off/On options sent as
+`chat_template_kwargs.enable_thinking`. `testRealServer` passes against an OpenAI-compatible
+server on the LAN.
+
+## The server model
+
+- **Two APIs**: OpenAI-compatible (`APIStyle.openAIChat`, also OpenAI itself) and Anthropic.
+  There are no engine types, no engine detection and no network scanning. OpenAI's own API
+  (`api.openai.com`) gets `max_completion_tokens` and no `reasoning_content` in messages.
+- **Model list**: `GET /v1/models` only. Context length and image support come from the list when
+  a server includes them (`max_model_len`, `context_length`, `architecture.input_modalities`,
+  `capabilities.image`); otherwise the server's Images and Tools settings decide (unknown = yes).
+- **Sampling**: standard fields plus `top_k`, `min_p`, `repetition_penalty`. Chat → model →
+  server; anything unset isn't sent.
+- **Thinking**: `TemplateThinking` on the workspace, from `ThinkingTemplateAnalyzer`
+  (swift-jinja renders the template; only thinking is read from it). Without one, the standard
+  levels go out as `reasoning_effort`. `ThinkingRequest` builds the fields; `ReasoningSplitter`
+  detects common tags and uses the template's tag when it opens it in the prompt.
+- **Removed**: model profiles (tables dropped by migration `v2-no-model-profiles`), llama.cpp
+  extras (`/props`, `/health`, router loading, server tools, prompt progress, Stop Thinking,
+  Continue via `continue_final_message`), LAN discovery, Settings → Model Profiles.
+
+## Synced with goooeee
+
+Ported from goooeee `main` up to `4f07943` (2026-11-24), then redesigned as above: goooeee's
+profiles and engine presets don't apply. What still comes from goooeee: the chat engine and
+agentic loop, MCP, Markdown, transcript rows, text attachment viewing and editing, and code
+editors that keep straight quotes.
 
 ### What changed in the package compared with goooeee
 
@@ -25,73 +55,55 @@ Run them on the Mac with `cd Packages/GueeeKit && swift test`.
   New API: `openWorkspace(connectionID:modelID:)`, `unlistWorkspace(id:)`, `conversationCounts()`,
   `allDeletedConversations()`, `saveWorkspaceOrder(_:)`. Recovering a chat re-lists its workspace.
   Deleting a connection deletes its workspaces and chats.
-- **Custom chat templates removed**: no Jinja, no `/v1/completions` provider, no Template test step,
-  no `swift-jinja` dependency.
-- **No launch commands or default model** on `ServerConnection`.
+- **swift-jinja is used only to analyze templates**; prompts are never rendered on the device.
 - **stdio MCP** stays in the package (`#if os(macOS) || os(Linux)`) only so the tests can run the
   mock MCP server. On iOS, connecting a stdio server throws `MCPConnectionError.stdioUnsupported`,
   and the app's import skips stdio entries.
-- **`ConversationCopier`** (Continue with Another Model) and **`NetworkDiscovery`** (subnet scan)
-  are new.
-- `AppSettings`: terminal settings removed, `haptics` added, default font sizes are iOS sizes at
-  the default Dynamic Type size.
+- **`ConversationCopier`** (Continue with Another Model) is new.
 - The package declares `.iOS(.v26)` because swift-tools 6.2 has no `.v27`; the app target is iOS 27.
 
-## What isn't verified
+## Fixed on the Mac
 
-Everything under `App/` (about 9,300 lines). It has been parsed with `swiftc -parse` and reviewed
-by hand, but never type-checked against the iOS SDK. Expect a round of compile errors: wrong
-argument labels, a missing `@MainActor`, an optional to unwrap, an API that's named differently.
+- On iPhone, the hidden inspector's title ("Settings") and Done button replaced the chat's. The
+  inspector is now a sheet in compact width and only has content while open on iPad.
+- The first chat opened from Add Server lost its title after the first message: the chat was
+  pushed while the sheet was still closing. Sheets that navigate now do it after they close
+  (`Navigator.dismissSheet(then:)`).
+- Capability badges wrapped mid-word in the iPad inspector column.
 
-| Area | Files | Risk |
-|---|---|---|
-| App shell, models | `App/GUeeeChatApp.swift`, `App/Models/` | Low to medium |
-| Navigation (split view, Models list, chat list, Recently Deleted) | `App/Navigation/` | Medium: selection-driven navigation on iPhone vs iPad |
-| Servers (add flow, discovery, editor, test, curl, model picker) | `App/Servers/`, `App/Services/NetworkTools.swift` | Medium: `getifaddrs` and `NWConnection` code |
-| Chat screen, composer, inspector | `App/Chat/`, `App/Inspector/`, `App/Common/` | Medium: Liquid Glass modifiers, `onKeyPress`, photos/camera/files |
-| Transcript | `App/Transcript/` | **High**: collection view self-sizing of text views, diffable updates while streaming, scroll anchoring |
-| Settings, profiles, MCP, help | `App/Settings/`, `App/MCP/`, `App/Help/` | Low to medium |
+## Not verified yet
 
-## Known risks to check first
+- A real device: the Local Network prompt, camera, background streaming and its notification
+  (the app is installed on an iPhone with a development build).
+- Downloading templates from Hugging Face in the app (the download code is unit-tested with a
+  stub; the UI test pastes a template).
+- Transcript under load: `long 20000` with the mock server, scrolling while streaming, stop,
+  regenerate and branches, images, mid-stream errors (`error`), tool calls (`tool`) with MCP.
+- Thinking models with interleaved tool calls (Kimi K2 Thinking, MiniMax-M2) against a real
+  server: earlier reasoning is sent back as `reasoning_content`.
+- iPad: keyboard shortcuts, multiple windows, Stage Manager resizing between compact and regular.
+- Pages pushed inside the iPad inspector column (Server Settings, Individual Tools) may still set
+  the chat's title while open.
 
-- **Transcript self-sizing** (`TranscriptCells.swift`): `UITextView` cells with scrolling disabled
-  inside a stack view, in a list layout with `selfSizingInvalidation = .enabledIncludingConstraints`.
-  The user bubble hugs its text with a `>=` leading constraint; check that long messages wrap and
-  short ones hug.
+## Known risks
+
 - **Streaming cost**: each flush (≤ 30 per second) re-renders the last prose row's attributed
-  string and re-measures it. Long single-paragraph replies may need the goooeee approach of
+  string and re-measures it. Long single-paragraph replies may need goooeee's approach of
   appending to the text storage instead of replacing it.
 - **Row cell types**: a row whose cell class changes (prose ↔ code while streaming) is reloaded
-  instead of reconfigured; check for "dequeued a different cell" crashes.
-- **iOS 26/27 APIs used**: `glassEffect(_:in:)`, `navigationSubtitle(_:)`, `toolbarTitleMenu`,
-  `.inspector`, `@Entry` in `FocusedValues`, `symbolEffect(.rotate)`. Adjust names if the SDK
-  differs.
-- **SwiftMath** (`MathRenderer.swift`): `MathImage(latex:fontSize:textColor:labelMode:textAlignment:)`
-  and `asImage()`. Everything is behind `#if canImport(SwiftMath)`.
-- **ATS and Local Network**: `NSAllowsArbitraryLoads` is on for self-hosted HTTP servers. Check
-  the Local Network prompt appears when discovery starts or a LAN address is used.
-- **Background**: `BackgroundActivity` uses `beginBackgroundTask` and local notifications. The
-  `BGContinuedProcessingTask` and Live Activity parts of the plan aren't built yet.
+  instead of reconfigured; watch for "dequeued a different cell" crashes.
+- **ATS**: `NSAllowsArbitraryLoads` is on for self-hosted HTTP servers.
 
 ## Not built yet (from the plan)
 
 Live Activity, `BGContinuedProcessingTask`, Share Extension (and with it the App Group), App
-Intents/Shortcuts, Spotlight, conversation export/import, performance tests, UI tests.
+Intents/Shortcuts, Spotlight, conversation export/import, performance tests.
 
-## Suggested order on the Mac
+## Suggested next steps
 
-1. `brew install xcodegen` and `xcodegen generate` if `GUeeeChat.xcodeproj` is missing or stale.
-   Open the project and let Xcode resolve packages.
-2. Build for an iPhone simulator. Fix compile errors file by file; the package is already correct,
-   so errors are in `App/`.
-3. Start the mock server on the Mac. The simulator reaches the Mac's `127.0.0.1`:
-   `python3 Tools/MockServer/mock_server.py --engine llamacpp --port 8080 --vision --tps 80`
-4. In the app: Add Server → Server Address `127.0.0.1:8080` → pick a model. Then check, in order:
-   sending and streaming; thinking (`think`); long output and scrolling (`long 20000`); stop;
-   regenerate and branches; images; errors (`error`).
-5. On a real device: LAN discovery against llama-server started with `--host 0.0.0.0`.
-6. Then iPad: three columns, inspector column, keyboard shortcuts, multiple windows.
-7. Set the bundle ID and team in `Config/Local.xcconfig` for device builds and TestFlight.
+1. Set the bundle ID and team in `Config/Local.xcconfig` and run on a device (step list above).
+2. Extend the UI test: `long 20000`, stop, regenerate and branches, images, `error`, `tool`.
+3. TestFlight.
 
 ## Decisions made while building
 

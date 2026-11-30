@@ -2,6 +2,7 @@ import GameController
 import GueeeCore
 import GueeeMCP
 import PhotosUI
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -19,6 +20,10 @@ struct ComposerView: View {
     @State private var showPrompts = false
     @State private var showResources = false
     @State private var previousText = ""
+    @State private var editingAttachment: Attachment?
+    @State private var quickLookURL: URL?
+    /// Text moved back from an attachment, which mustn't be taken for a long paste.
+    @State private var isMovingText = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -43,9 +48,11 @@ struct ComposerView: View {
                 SuggestionList(suggestions: suggestions) { pick($0) }
             }
             if !controller.draft.attachments.isEmpty {
-                AttachmentChips(attachments: controller.draft.attachments) { id in
-                    controller.draft.attachments.removeAll { $0.id == id }
-                }
+                AttachmentChips(
+                    attachments: controller.draft.attachments,
+                    onOpen: openAttachment,
+                    onRemove: { id in controller.draft.attachments.removeAll { $0.id == id } }
+                )
             }
             HStack(alignment: .bottom, spacing: 8) {
                 addMenu
@@ -97,6 +104,14 @@ struct ComposerView: View {
             guard case .success(let urls) = result else { return }
             addFiles(urls)
         }
+        .sheet(item: $editingAttachment) { attachment in
+            TextAttachmentEditor(
+                attachment: attachment,
+                save: { text in updateAttachment(attachment.id) { $0.text = text } },
+                moveToMessage: { text in moveToMessage(attachment.id, text: text) }
+            )
+        }
+        .quickLookPreview($quickLookURL)
         .sheet(isPresented: $showPrompts) {
             MCPPromptPicker(workspace: workspace, controller: controller)
         }
@@ -189,27 +204,42 @@ struct ComposerView: View {
         }
     }
 
+    /// The model's thinking choices: its chat template's options, or the standard levels. Hidden
+    /// when the template has no switch.
+    @ViewBuilder
     private var thinkingMenu: some View {
-        let current = controller.conversation.overrides.thinking
-        let effective = (try? workspace.effectiveSettings(for: controller.conversation))?.thinking ?? .default
-        return Menu {
-            Picker("Thinking", selection: Binding(get: { current }, set: { setThinking($0) })) {
-                Text("Model Default (\(effective.label))").tag(ThinkingLevel?.none)
-                ForEach(ThinkingLevel.allCases) { level in
-                    Text(level.label).tag(ThinkingLevel?.some(level))
+        let menu = workspace.thinkingMenu
+        if !menu.isEmpty {
+            let current = menu.contains(controller.conversation.overrides.thinking) ? controller.conversation.overrides.thinking : nil
+            let effective = (try? workspace.effectiveSettings(for: controller.conversation))?.thinking
+            let modelLevel = effective.flatMap(menu.label(for:))
+            let title = modelLevel ?? menu.defaultLabel.map { "Default (\($0))" } ?? "Default"
+            Menu {
+                Picker("Thinking", selection: Binding(get: { current }, set: { setThinking($0) })) {
+                    Text(defaultLabel(menu: menu, current: current, effective: modelLevel)).tag(String?.none)
+                    ForEach(menu.items) { item in
+                        Text(item.label).tag(String?.some(item.id))
+                    }
                 }
+            } label: {
+                Label(title, systemImage: "brain")
+                    .foregroundStyle(current == nil ? .secondary : .primary)
             }
-        } label: {
-            Label(current?.label ?? effective.label, systemImage: "brain")
-                .foregroundStyle(current == nil ? .secondary : .primary)
+            .accessibilityLabel("Thinking: \(title)")
         }
-        .accessibilityLabel("Thinking: \(current?.label ?? effective.label)")
+    }
+
+    /// "Model Setting (High)" when this model has a choice, else what the template does by itself.
+    private func defaultLabel(menu: ThinkingMenu, current: String?, effective: String?) -> String {
+        if current == nil, let effective { return "Model Setting (\(effective))" }
+        if let setting = workspace.workspace.overrides.thinking.flatMap(menu.label(for:)) { return "Model Setting (\(setting))" }
+        return menu.defaultLabel.map { "Default (\($0))" } ?? "Default"
     }
 
     @ViewBuilder
     private var toolsIndicator: some View {
         let selection = workspace.toolSelection(for: controller.conversation)
-        let count = selection.mcpServerIDs.count + (selection.serverToolsEnabled ? 1 : 0)
+        let count = selection.mcpServerIDs.count
         if count > 0, workspace.supportsTools {
             Label("\(count)", systemImage: "wrench.and.screwdriver")
                 .foregroundStyle(.secondary)
@@ -230,9 +260,9 @@ struct ComposerView: View {
 
     // MARK: Actions
 
-    private func setThinking(_ level: ThinkingLevel?) {
+    private func setThinking(_ choice: String?) {
         var conversation = controller.conversation
-        conversation.overrides.thinking = level
+        conversation.overrides.thinking = choice
         workspace.save(conversation)
         Haptics.tap()
     }
@@ -255,6 +285,10 @@ struct ComposerView: View {
 
     /// Long pasted text becomes a text attachment instead of filling the message box.
     private func convertLongPaste(old: String, new: String) {
+        if isMovingText {
+            isMovingText = false
+            return
+        }
         let threshold = app.settings.pasteLongTextToFileLength
         guard new.count - old.count >= threshold else { return }
         let prefix = old.commonPrefix(with: new)
@@ -268,7 +302,34 @@ struct ComposerView: View {
         guard inserted.count >= threshold else { return }
         controller.draft.text = old
         controller.draft.attachments.append(AttachmentLoader.pastedText(inserted))
-        app.showInfo("The pasted text was attached as a file.")
+        app.showInfo("The pasted text was attached as a file. Tap it to view or edit it.")
+    }
+
+    /// Text opens in an editor sheet; images and PDFs open in Quick Look.
+    private func openAttachment(_ attachment: Attachment) {
+        if AttachmentLoader.isEditableText(attachment) {
+            editingAttachment = attachment
+            return
+        }
+        do {
+            quickLookURL = try AttachmentLoader.temporaryFile(for: attachment)
+        } catch {
+            app.showError("Couldn't open “\(attachment.name)”: \(error.localizedDescription)")
+        }
+    }
+
+    private func updateAttachment(_ id: UUID, _ change: (inout Attachment) -> Void) {
+        guard let index = controller.draft.attachments.firstIndex(where: { $0.id == id }) else { return }
+        change(&controller.draft.attachments[index])
+    }
+
+    /// Puts an attachment's text back into the message box, after anything already typed.
+    private func moveToMessage(_ id: UUID, text: String) {
+        controller.draft.attachments.removeAll { $0.id == id }
+        let draft = controller.draft.text
+        isMovingText = !text.isEmpty
+        controller.draft.text = draft.isEmpty ? text : draft + (draft.hasSuffix("\n") ? "\n" : "\n\n") + text
+        focused = true
     }
 
     private func loadPhotos(_ items: [PhotosPickerItem]) {
@@ -411,6 +472,7 @@ private struct SuggestionList: View {
 /// Attachments waiting to be sent.
 private struct AttachmentChips: View {
     let attachments: [Attachment]
+    let onOpen: (Attachment) -> Void
     let onRemove: (UUID) -> Void
 
     var body: some View {
@@ -418,20 +480,7 @@ private struct AttachmentChips: View {
             HStack(spacing: 8) {
                 ForEach(attachments) { attachment in
                     HStack(spacing: 6) {
-                        if let thumbnail = AttachmentLoader.thumbnail(for: attachment, maxSize: 40) {
-                            Image(uiImage: thumbnail)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 32, height: 32)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        } else {
-                            Image(systemName: AttachmentLoader.icon(for: attachment.kind))
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(attachment.name)
-                            .font(.caption)
-                            .lineLimit(1)
-                            .frame(maxWidth: 140, alignment: .leading)
+                        chip(attachment)
                         Button {
                             onRemove(attachment.id)
                         } label: {
@@ -447,6 +496,31 @@ private struct AttachmentChips: View {
                 }
             }
         }
+    }
+
+    /// Thumbnail or icon and name; tapping opens the attachment.
+    private func chip(_ attachment: Attachment) -> some View {
+        HStack(spacing: 6) {
+            if let thumbnail = AttachmentLoader.thumbnail(for: attachment, maxSize: 40) {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                Image(systemName: AttachmentLoader.icon(for: attachment.kind))
+                    .foregroundStyle(.secondary)
+            }
+            Text(attachment.name)
+                .font(.caption)
+                .lineLimit(1)
+                .frame(maxWidth: 140, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { onOpen(attachment) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(AttachmentLoader.isEditableText(attachment) ? "Views or edits the text" : "Opens a preview")
     }
 }
 

@@ -28,7 +28,6 @@ final class WorkspaceModel {
 
     @ObservationIgnored private(set) var controllers: [UUID: ChatController] = [:]
     @ObservationIgnored private(set) var engine: ChatEngine!
-    @ObservationIgnored private var llamaTools: LlamaServerToolSource?
     @ObservationIgnored private var engineRebuildPending = false
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -62,13 +61,7 @@ final class WorkspaceModel {
     }
 
     private func rebuildEngine() {
-        let llama: LlamaServerToolSource? = connection.engine == .llamaCpp
-            ? LlamaServerToolSource(client: LlamaCppClient(connection: connection, apiKey: app.apiKey(for: connection)))
-            : nil
-        llamaTools = llama
-        var providers: [any ToolProviding] = [app.mcpHost]
-        if let llama { providers.append(llama) }
-        engine = ChatEngine(store: app.database, toolRouter: ToolRouter(providers: providers), delegate: self)
+        engine = ChatEngine(store: app.database, toolRouter: ToolRouter(providers: [app.mcpHost]), delegate: self)
     }
 
     /// The server was edited (same ID, new values).
@@ -96,38 +89,34 @@ final class WorkspaceModel {
 
     var displayName: String { workspace.displayName }
 
-    var profile: ModelProfile {
-        app.profiles.resolve(modelID: workspace.modelID, explicitID: connection.profileID)
-    }
-
+    /// Server setting first, then what the model list says; unknown counts as yes, and the server
+    /// answers with an error if the model can't take images.
     var supportsVision: Bool {
-        connection.supportsImages ?? capabilities.model(id: workspace.modelID)?.supportsVision ?? capabilities.vision ?? profile.vision ?? false
+        connection.supportsImages ?? capabilities.model(id: workspace.modelID)?.supportsVision ?? true
     }
 
     var supportsTools: Bool {
-        connection.supportsTools ?? profile.tools ?? true
+        connection.supportsTools ?? true
     }
+
+    /// The Thinking menu: the chat template's options, or the standard levels.
+    var thinkingMenu: ThinkingMenu { ThinkingMenu(template: workspace.thinkingTemplate) }
 
     var apiKey: String? { app.apiKey(for: connection) }
 
     var contextLength: Int? { capabilities.contextLength(for: workspace.modelID) }
-
-    var canStopReasoning: Bool { connection.engine == .llamaCpp && connection.apiStyle == .openAIChat }
 
     /// The server is reachable but doesn't list this model (any more).
     var isModelMissing: Bool {
         capabilities.reachable && !capabilities.models.isEmpty && capabilities.model(id: workspace.modelID) == nil
     }
 
-    var modelLoadState: ModelLoadState? { capabilities.model(id: workspace.modelID)?.loadState }
-
     func effectiveSettings(for conversation: Conversation?) throws -> EffectiveSettings {
         try SettingsResolver(
             connection: connection,
             workspace: workspace.overrides,
             chat: conversation?.overrides ?? SettingsOverrides(),
-            profile: profile,
-            serverDefaults: capabilities.defaultSampling
+            thinkingTemplate: workspace.thinkingTemplate
         ).resolve()
     }
 
@@ -144,9 +133,6 @@ final class WorkspaceModel {
             await app.mcpHost.ensureConnected(selection.mcpServerIDs)
             all += await app.mcpHost.tools(for: selection)
         }
-        if let llamaTools, selection.serverToolsEnabled {
-            all += await llamaTools.tools(for: selection)
-        }
         all = all.filter { !selection.disabledToolKeys.contains($0.key) }
         return ToolDefinition.assignWireNames(all)
     }
@@ -157,11 +143,6 @@ final class WorkspaceModel {
         selection.disabledToolKeys = []
         var all: [ToolDefinition] = []
         if !selection.mcpServerIDs.isEmpty { all += await app.mcpHost.tools(for: selection) }
-        if let llamaTools, capabilities.serverToolsAvailable {
-            var serverSelection = selection
-            serverSelection.serverToolsEnabled = true
-            all += await llamaTools.tools(for: serverSelection)
-        }
         availableTools = all
     }
 
@@ -184,24 +165,10 @@ final class WorkspaceModel {
             engineRebuildPending = false
             rebuildEngine()
         }
-        let result = await ServerProbe(connection: connection, apiKey: apiKey).probe(modelID: workspace.modelID)
+        let result = await ServerProbe(connection: connection, apiKey: apiKey).probe()
         status = result.status
         if result.capabilities.reachable {
             capabilities = result.capabilities
-        }
-    }
-
-    /// llama.cpp routers: load this workspace's model.
-    func loadModel() {
-        guard capabilities.isRouter else { return }
-        status = .loadingModel
-        Task {
-            do {
-                try await LlamaCppClient(connection: connection, apiKey: apiKey).loadModel(workspace.modelID)
-            } catch {
-                app.showError("Couldn't load \(displayName): \(error.localizedDescription)")
-            }
-            await refreshStatus()
         }
     }
 
@@ -388,7 +355,7 @@ final class WorkspaceModel {
             settings.sampling[.temperature] = ResolvedValue(value: .double(temperature), source: .connection)
         }
         let provider = ProviderFactory.make(connection: connection, apiKey: apiKey)
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: profile.reasoning))
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(settings: settings))
         for try await event in provider.stream(ChatRequest(model: workspace.modelID, messages: messages, settings: settings)) {
             _ = accumulator.apply(event)
         }

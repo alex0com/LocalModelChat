@@ -13,24 +13,6 @@ public struct SecretRef: Codable, Sendable, Hashable {
     }
 }
 
-/// Which default wins when the user hasn't set a value: the server's reported default or the model profile.
-///
-/// The server is the source of truth by default: it knows the loaded model and its
-/// `generation_config.json`, while a profile is a curated guess from the model's name. Note that
-/// llama.cpp's `/props` reports its built-in defaults (e.g. temperature 0.8) even when the server
-/// was started without sampling flags; choose "Model profile, then server" to prefer the profile.
-public enum DefaultsPolicy: String, Codable, Sendable, CaseIterable, Hashable {
-    case serverFirst
-    case profileFirst
-
-    public var label: String {
-        switch self {
-        case .profileFirst: "Model profile, then server"
-        case .serverFirst: "Server, then model profile"
-        }
-    }
-}
-
 public struct ConnectionTestSummary: Codable, Sendable, Hashable {
     public var date: Date
     public var passed: Bool
@@ -43,23 +25,19 @@ public struct ConnectionTestSummary: Codable, Sendable, Hashable {
     }
 }
 
-/// A saved server connection. Each model used on it gets its own workspace.
+/// A saved server: an OpenAI-compatible or Anthropic endpoint. Each model used on it gets its own
+/// workspace.
 public struct ServerConnection: Identifiable, Codable, Sendable, Hashable {
     public var id: UUID
     public var name: String
-    public var engine: EngineKind
     public var apiStyle: APIStyle
-    /// Server root, e.g. `http://127.0.0.1:8080`.
+    /// Server root, e.g. `http://192.168.1.20:8000`.
     public var baseURL: URL
     /// API prefix appended for OpenAI/Anthropic routes, normally `/v1`.
     public var apiPrefix: String
     public var apiKeyRef: SecretRef?
     public var extraHeaders: [String: String]
-    /// `nil` = detect from the model ID.
-    public var profileID: String?
-    public var defaultsPolicy: DefaultsPolicy
     public var sampling: SamplingSettings
-    public var thinking: ThinkingSettings
     public var systemPrompt: String?
     public var extraBodyJSON: String?
     public var supportsImages: Bool?
@@ -72,16 +50,12 @@ public struct ServerConnection: Identifiable, Codable, Sendable, Hashable {
     public init(
         id: UUID = UUID(),
         name: String,
-        engine: EngineKind,
-        apiStyle: APIStyle? = nil,
-        baseURL: URL? = nil,
-        apiPrefix: String? = nil,
+        apiStyle: APIStyle = .openAIChat,
+        baseURL: URL,
+        apiPrefix: String = "/v1",
         apiKeyRef: SecretRef? = nil,
         extraHeaders: [String: String] = [:],
-        profileID: String? = nil,
-        defaultsPolicy: DefaultsPolicy = .serverFirst,
         sampling: SamplingSettings = SamplingSettings(),
-        thinking: ThinkingSettings = ThinkingSettings(),
         systemPrompt: String? = nil,
         extraBodyJSON: String? = nil,
         supportsImages: Bool? = nil,
@@ -93,16 +67,12 @@ public struct ServerConnection: Identifiable, Codable, Sendable, Hashable {
     ) {
         self.id = id
         self.name = name
-        self.engine = engine
-        self.apiStyle = apiStyle ?? engine.defaultAPIStyle
-        self.baseURL = baseURL ?? engine.defaultBaseURL
-        self.apiPrefix = apiPrefix ?? engine.defaultAPIPrefix
+        self.apiStyle = apiStyle
+        self.baseURL = baseURL
+        self.apiPrefix = apiPrefix
         self.apiKeyRef = apiKeyRef
         self.extraHeaders = extraHeaders
-        self.profileID = profileID
-        self.defaultsPolicy = defaultsPolicy
         self.sampling = sampling
-        self.thinking = thinking
         self.systemPrompt = systemPrompt
         self.extraBodyJSON = extraBodyJSON
         self.supportsImages = supportsImages
@@ -113,19 +83,33 @@ public struct ServerConnection: Identifiable, Codable, Sendable, Hashable {
         self.updatedAt = updatedAt
     }
 
-    /// A new connection with the engine's defaults.
-    public static func preset(_ engine: EngineKind, name: String? = nil, baseURL: URL? = nil) -> ServerConnection {
-        ServerConnection(name: name ?? engine.displayName, engine: engine, baseURL: baseURL)
+    /// OpenAI's own API.
+    public static func openAI() -> ServerConnection {
+        ServerConnection(name: "OpenAI", baseURL: URL(string: "https://api.openai.com")!)
     }
+
+    /// Anthropic's API.
+    public static func anthropic() -> ServerConnection {
+        ServerConnection(name: "Anthropic", apiStyle: .anthropicMessages, baseURL: URL(string: "https://api.anthropic.com")!)
+    }
+
+    /// Any OpenAI-compatible server.
+    public static func openAICompatible(name: String = "Server", baseURL: URL) -> ServerConnection {
+        ServerConnection(name: name, baseURL: baseURL)
+    }
+
+    /// OpenAI's own API, which takes `max_completion_tokens` and rejects fields it doesn't know.
+    public var isOpenAI: Bool { baseURL.host?.lowercased() == "api.openai.com" }
+
+    /// Cloud APIs need a key; self-hosted servers usually don't.
+    public var requiresAPIKey: Bool { isOpenAI || apiStyle == .anthropicMessages }
+
+    /// "OpenAI", "Anthropic" or "OpenAI-compatible".
+    public var kindLabel: String { isOpenAI ? "OpenAI" : apiStyle.label }
 
     /// Full URL for an API route such as `/chat/completions`.
     public func apiURL(_ path: String) -> URL {
         URLBuilder.join(baseURL, apiPrefix, path)
-    }
-
-    /// Full URL for a route at the server root such as `/health` or `/props`.
-    public func rootURL(_ path: String) -> URL {
-        URLBuilder.join(baseURL, path)
     }
 
     /// Host and port for display, e.g. `127.0.0.1:8080`.

@@ -30,7 +30,6 @@ public protocol AgenticDelegate: Sendable {
 }
 
 public struct GenerationOptions: Sendable {
-    public var excludeReasoningFromContext: Bool
     public var disableReasoningParsing: Bool
     public var maxAgenticTurns: Int
     public var toolTimeout: TimeInterval
@@ -40,7 +39,6 @@ public struct GenerationOptions: Sendable {
     public var titlePrompt: String
 
     public init(
-        excludeReasoningFromContext: Bool = true,
         disableReasoningParsing: Bool = false,
         maxAgenticTurns: Int = 100,
         toolTimeout: TimeInterval = 300,
@@ -49,7 +47,6 @@ public struct GenerationOptions: Sendable {
         titleMode: TitleMode? = nil,
         titlePrompt: String = ConversationTitle.defaultPrompt
     ) {
-        self.excludeReasoningFromContext = excludeReasoningFromContext
         self.disableReasoningParsing = disableReasoningParsing
         self.maxAgenticTurns = maxAgenticTurns
         self.toolTimeout = toolTimeout
@@ -61,7 +58,6 @@ public struct GenerationOptions: Sendable {
 
     public init(settings: AppSettings, workingDirectory: String?) {
         self.init(
-            excludeReasoningFromContext: settings.excludeReasoningFromContext,
             disableReasoningParsing: settings.disableReasoningParsing,
             maxAgenticTurns: settings.maxAgenticTurns,
             toolTimeout: settings.mcpRequestTimeoutSeconds,
@@ -77,8 +73,6 @@ public struct GenerationRequest: Sendable {
     public enum Mode: Sendable, Hashable {
         /// Generate a new assistant reply as a child of `parentID` (usually the user message just sent).
         case reply(parentID: UUID)
-        /// Continue an existing assistant message.
-        case continueMessage(UUID)
     }
 
     public var mode: Mode
@@ -210,17 +204,19 @@ public actor ChatEngine {
         prompt: String,
         userText: String,
         assistantText: String,
-        profile: ModelProfile
+        thinkingTemplate: TemplateThinking?
     ) async -> String? {
         let filled = prompt
             .replacingOccurrences(of: "{{USER}}", with: String(userText.prefix(2000)))
             .replacingOccurrences(of: "{{ASSISTANT}}", with: String(assistantText.prefix(2000)))
-        var settings = EffectiveSettings(profile: profile)
-        settings.thinking = profile.thinkingControl.alwaysThinks ? .low : .off
-        settings.sampling[.maxTokens] = ResolvedValue(value: .int(profile.thinkingControl.alwaysThinks ? 512 : 32), source: .connection)
+        // A short title doesn't need thinking: the template's Off, or the standard Off.
+        var settings = EffectiveSettings(thinkingTemplate: thinkingTemplate)
+        let canTurnOff = thinkingTemplate.map { $0.option("Off") != nil } ?? true
+        settings.thinking = canTurnOff ? (thinkingTemplate == nil ? ThinkingLevel.off.rawValue : "Off") : nil
+        settings.sampling[.maxTokens] = ResolvedValue(value: .int(canTurnOff ? 64 : 1024), source: .connection)
         settings.sampling[.temperature] = ResolvedValue(value: .double(0.3), source: .connection)
         let request = ChatRequest(model: model, messages: [.text(.user, filled)], settings: settings)
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: profile.reasoning, thinkingDisabled: true))
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(settings: settings))
         do {
             for try await event in provider.stream(request) {
                 _ = accumulator.apply(event)
@@ -248,18 +244,12 @@ struct GenerationRun: Sendable {
         var conversation = request.conversation
         let workspaceID = request.workspaceID
         let options = request.options
-        let profile = request.settings.profile
         var totals = AgenticTotals()
         var lastAssistantID: UUID?
         var turn = 0
         var leafID: UUID
-        var continuingID: UUID?
-
         switch request.mode {
         case .reply(let parentID): leafID = parentID
-        case .continueMessage(let id):
-            leafID = id
-            continuingID = id
         }
 
         while true {
@@ -267,7 +257,7 @@ struct GenerationRun: Sendable {
             let path = tree.path(to: leafID)
             let chatMessages = PromptAssembler.messages(path: path, options: PromptAssembler.Options(
                 systemPrompt: request.settings.systemPrompt,
-                includeReasoning: profile.keepReasoningInContext || !options.excludeReasoningFromContext,
+                includeReasoning: true,
                 supportsVision: request.supportsVision,
                 pdfAsImages: options.pdfAsImages
             ))
@@ -276,34 +266,18 @@ struct GenerationRun: Sendable {
                 messages: chatMessages,
                 settings: request.settings,
                 tools: request.tools,
-                continueFinalMessage: continuingID != nil,
-                supportsVision: request.supportsVision,
-                disableReasoningParsing: options.disableReasoningParsing
+                supportsVision: request.supportsVision
             )
 
             // The assistant message being written.
-            var assistant: Message
-            var accumulator: StreamAccumulator
-            let splitter = ReasoningSplitter(
-                format: profile.reasoning,
-                enabled: !options.disableReasoningParsing,
-                thinkingDisabled: request.settings.thinking == .off
-            )
-            if let continuingID, let existing = tree[continuingID] {
-                assistant = existing
-                assistant.state = .streaming
-                accumulator = StreamAccumulator(continuing: existing.blocks, splitter: splitter)
-                emit(.messageUpdated(assistant))
-            } else {
-                assistant = Message(conversationID: conversation.id, parentID: leafID, role: .assistant, state: .streaming, modelID: request.modelID)
-                accumulator = StreamAccumulator(splitter: splitter)
-                tree.upsert(assistant)
-                conversation.currentLeafID = assistant.id
-                try? await store.save(assistant, workspaceID: workspaceID, indexText: false)
-                emit(.messageAdded(assistant))
-                emit(.conversationUpdated(conversation))
-            }
-            continuingID = nil
+            let splitter = ReasoningSplitter(settings: request.settings, enabled: !options.disableReasoningParsing)
+            var assistant = Message(conversationID: conversation.id, parentID: leafID, role: .assistant, state: .streaming, modelID: request.modelID)
+            var accumulator = StreamAccumulator(splitter: splitter)
+            tree.upsert(assistant)
+            conversation.currentLeafID = assistant.id
+            try? await store.save(assistant, workspaceID: workspaceID, indexText: false)
+            emit(.messageAdded(assistant))
+            emit(.conversationUpdated(conversation))
             lastAssistantID = assistant.id
 
             var streamError: InferenceError?
@@ -507,7 +481,7 @@ struct GenerationRun: Sendable {
                 prompt: request.options.titlePrompt,
                 userText: firstUser.text,
                 assistantText: assistantText,
-                profile: request.settings.profile
+                thinkingTemplate: request.settings.thinkingTemplate
             ) {
                 updated.title = title
             } else {

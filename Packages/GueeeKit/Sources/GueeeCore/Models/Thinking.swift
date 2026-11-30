@@ -1,92 +1,82 @@
 import Foundation
 
-/// The single thinking control shown in the composer and inspector.
+/// The standard thinking levels, for models without an analyzed chat template: sent as OpenAI's
+/// `reasoning_effort`, or as Anthropic's thinking budget.
 public enum ThinkingLevel: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
-    /// Send nothing; the server or chat template decides.
-    case `default`
     case off
     case low
     case medium
     case high
-    case max
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
-        case .default: "Default"
         case .off: "Off"
         case .low: "Low"
         case .medium: "Medium"
         case .high: "High"
-        case .max: "Max"
         }
     }
 
-    /// `true` when thinking is explicitly requested, `false` when explicitly disabled, `nil` for default.
-    public var isEnabled: Bool? {
+    /// Value for `reasoning_effort`.
+    public var reasoningEffort: String {
         switch self {
-        case .default: nil
-        case .off: false
-        default: true
-        }
-    }
-
-    /// llama.cpp UI budget mapping (`REASONING_EFFORT_TOKENS`): Low 512, Medium 2048, High 8192, Max unlimited.
-    public var llamaCppBudgetTokens: Int? {
-        switch self {
-        case .low: 512
-        case .medium: 2048
-        case .high: 8192
-        case .max: -1
-        default: nil
-        }
-    }
-
-    /// Budget for Anthropic's `thinking.budget_tokens` (minimum 1024).
-    public var anthropicBudgetTokens: Int? {
-        switch self {
-        case .low: 2048
-        case .medium: 8192
-        case .high: 16384
-        case .max: 32000
-        default: nil
-        }
-    }
-
-    /// Value for OpenAI-style `reasoning_effort`.
-    public var reasoningEffort: String? {
-        switch self {
-        case .default: nil
-        case .off: "minimal"
+        case .off: "none"
         case .low: "low"
         case .medium: "medium"
         case .high: "high"
-        case .max: "high"
+        }
+    }
+
+    /// Budget for Anthropic's `thinking.budget_tokens` (minimum 1024); `nil` turns thinking off.
+    public var anthropicBudgetTokens: Int? {
+        switch self {
+        case .off: nil
+        case .low: 2048
+        case .medium: 8192
+        case .high: 16384
         }
     }
 }
 
-public struct ThinkingSettings: Codable, Sendable, Hashable {
-    public var level: ThinkingLevel
-
-    public init(level: ThinkingLevel = .default) {
-        self.level = level
+/// The Thinking menu for one model: its chat template's options, or the standard levels.
+///
+/// A choice is stored as a string: a template option's label ("On", "4096 tokens") or a
+/// standard level's raw value ("low"). A choice the model doesn't offer is ignored.
+public struct ThinkingMenu: Sendable, Hashable {
+    public struct Item: Sendable, Hashable, Identifiable {
+        /// What's stored as the choice.
+        public var id: String
+        public var label: String
     }
-}
 
-/// How a request turns thinking on or off for a given engine.
-public enum ThinkingMechanism: String, Codable, Sendable, Hashable {
-    /// `chat_template_kwargs.enable_thinking` (vLLM, llama.cpp `--jinja`, SGLang, mlx_lm).
-    case chatTemplateKwarg
-    /// llama.cpp `thinking_budget_tokens`.
-    case llamaCppBudget
-    /// mlx-vlm top-level `enable_thinking` + `thinking_budget`.
-    case enableThinkingFlag
-    /// OpenAI-style `reasoning_effort`.
-    case reasoningEffort
-    /// `think: true/false` (DwarfStar 4, Ollama).
-    case thinkFlag
-    /// Anthropic `thinking` object.
-    case anthropicThinking
+    public var items: [Item]
+    /// What the model does when nothing is sent, e.g. "On"; `nil` when unknown.
+    public var defaultLabel: String?
+    public var template: TemplateThinking?
+
+    public init(template: TemplateThinking?) {
+        self.template = template
+        if let template {
+            items = template.options.map { Item(id: $0.label, label: $0.label) }
+            defaultLabel = template.defaultLabel
+        } else {
+            items = ThinkingLevel.allCases.map { Item(id: $0.rawValue, label: $0.label) }
+            defaultLabel = nil
+        }
+    }
+
+    /// Whether the model offers `choice`.
+    public func contains(_ choice: String?) -> Bool {
+        guard let choice else { return false }
+        return items.contains { $0.id == choice }
+    }
+
+    public func label(for choice: String?) -> String? {
+        items.first { $0.id == choice }?.label
+    }
+
+    /// The template has no switch (or the model always thinks), so there's nothing to choose.
+    public var isEmpty: Bool { items.isEmpty }
 }

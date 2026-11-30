@@ -1,30 +1,18 @@
 import Foundation
 
-/// Load state of a model on a llama.cpp router (or any server that reports it).
-public enum ModelLoadState: String, Codable, Sendable, Hashable {
-    case loaded
-    case loading
-    case unloaded
-    case sleeping
-    case failed
-    case unknown
-}
-
-/// A model as listed by `/v1/models` (and llama.cpp router `/models`).
+/// A model as listed by `GET /v1/models`.
 public struct RemoteModel: Identifiable, Codable, Sendable, Hashable {
     public var id: String
     public var ownedBy: String?
+    /// Context length, when the server lists it (`max_model_len`, `context_length`, …).
     public var contextLength: Int?
-    public var loadState: ModelLoadState?
-    public var aliases: [String]
+    /// Input types, when the server lists them (`image`, `text`, …).
     public var inputModalities: [String]?
 
-    public init(id: String, ownedBy: String? = nil, contextLength: Int? = nil, loadState: ModelLoadState? = nil, aliases: [String] = [], inputModalities: [String]? = nil) {
+    public init(id: String, ownedBy: String? = nil, contextLength: Int? = nil, inputModalities: [String]? = nil) {
         self.id = id
         self.ownedBy = ownedBy
         self.contextLength = contextLength
-        self.loadState = loadState
-        self.aliases = aliases
         self.inputModalities = inputModalities
     }
 
@@ -35,61 +23,23 @@ public struct RemoteModel: Identifiable, Codable, Sendable, Hashable {
     }
 }
 
-/// What the server reported about itself.
+/// What the server reported: whether it answered, and its models.
 public struct ServerCapabilities: Codable, Sendable, Hashable {
     public var reachable: Bool
     public var models: [RemoteModel]
-    public var contextLength: Int?
-    public var vision: Bool?
-    public var audio: Bool?
-    /// llama.cpp router mode (`/props` role = router).
-    public var isRouter: Bool
-    /// `/tools` is available (llama.cpp `--tools` or `--mcp-servers-config`).
-    public var serverToolsAvailable: Bool
-    public var chatTemplate: String?
-    public var modelPath: String?
-    public var buildInfo: String?
-    /// Server default sampling values (llama.cpp `/props` default_generation_settings.params).
-    public var defaultSampling: SamplingSettings
-    /// Server is loading a model (llama.cpp `/health` 503).
-    public var isLoading: Bool
 
-    public init(
-        reachable: Bool = false,
-        models: [RemoteModel] = [],
-        contextLength: Int? = nil,
-        vision: Bool? = nil,
-        audio: Bool? = nil,
-        isRouter: Bool = false,
-        serverToolsAvailable: Bool = false,
-        chatTemplate: String? = nil,
-        modelPath: String? = nil,
-        buildInfo: String? = nil,
-        defaultSampling: SamplingSettings = SamplingSettings(),
-        isLoading: Bool = false
-    ) {
+    public init(reachable: Bool = false, models: [RemoteModel] = []) {
         self.reachable = reachable
         self.models = models
-        self.contextLength = contextLength
-        self.vision = vision
-        self.audio = audio
-        self.isRouter = isRouter
-        self.serverToolsAvailable = serverToolsAvailable
-        self.chatTemplate = chatTemplate
-        self.modelPath = modelPath
-        self.buildInfo = buildInfo
-        self.defaultSampling = defaultSampling
-        self.isLoading = isLoading
     }
 
     public func model(id: String?) -> RemoteModel? {
         guard let id else { return nil }
-        return models.first { $0.id == id || $0.aliases.contains(id) }
+        return models.first { $0.id == id }
     }
 
-    /// Context length for a model: per-model value (router, vLLM `max_model_len`) or the server-wide `n_ctx`.
     public func contextLength(for modelID: String?) -> Int? {
-        model(id: modelID)?.contextLength ?? contextLength
+        model(id: modelID)?.contextLength
     }
 }
 
@@ -97,16 +47,12 @@ public struct ServerCapabilities: Codable, Sendable, Hashable {
 public enum ServerStatus: Sendable, Hashable {
     case unknown
     case offline(String)
-    case starting
-    case loadingModel
     case online
 
     public var label: String {
         switch self {
         case .unknown: "Checking…"
         case .offline: "Offline"
-        case .starting: "Starting…"
-        case .loadingModel: "Loading model…"
         case .online: "Online"
         }
     }
@@ -116,13 +62,10 @@ public enum ServerStatus: Sendable, Hashable {
 
 /// When GUeeeChat may choose a model without asking.
 public enum AutomaticModelChoice {
-    /// A model only when the choice is unambiguous: the preferred one (a connection's default) if the
-    /// server lists it, the single model the server reports as loaded, or the server's only model.
-    /// Never a model picked by its position in the list.
+    /// A model only when the choice is unambiguous: the preferred one if the server lists it, or
+    /// the server's only model. Never a model picked by its position in the list.
     public static func choose(from models: [RemoteModel], preferred: String? = nil) -> String? {
         if let preferred, models.contains(where: { $0.id == preferred }) { return preferred }
-        let loaded = models.filter { $0.loadState == .loaded }
-        if loaded.count == 1 { return loaded[0].id }
         if models.count == 1 { return models[0].id }
         return nil
     }

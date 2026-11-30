@@ -62,7 +62,6 @@ public struct ToolCallAssembler: Sendable {
 /// A change to the streaming message, applied by the UI.
 public enum AccumulatorChange: Sendable, Hashable {
     case started(completionID: String?, model: String?)
-    case promptProgress(PromptProgress)
     /// A new block was appended at `index`.
     case blockAdded(index: Int, block: ContentBlock)
     /// Text appended to the block at `index`.
@@ -82,7 +81,6 @@ public struct StreamAccumulator: Sendable {
     public private(set) var completionID: String?
     public private(set) var model: String?
     public private(set) var finishReason: FinishReason?
-    public private(set) var promptProgress: PromptProgress?
     public private(set) var signature: String?
 
     private var splitter: ReasoningSplitter
@@ -102,12 +100,6 @@ public struct StreamAccumulator: Sendable {
         self.requestStart = requestStart
     }
 
-    /// Continue an existing message (Continue button): new text is appended to its blocks.
-    public init(continuing blocks: [ContentBlock], splitter: ReasoningSplitter, requestStart: Double = MonotonicClock.now()) {
-        self.blocks = blocks
-        self.splitter = splitter
-        self.requestStart = requestStart
-    }
 
     public var toolCalls: [ToolCall] { tools.toolCalls }
     public var hasToolCalls: Bool { !tools.isEmpty }
@@ -118,10 +110,6 @@ public struct StreamAccumulator: Sendable {
             completionID = completionID ?? id
             self.model = self.model ?? model
             return [.started(completionID: id, model: model)]
-
-        case .promptProgress(let progress):
-            promptProgress = progress
-            return [.promptProgress(progress)]
 
         case .reasoningDelta(let text):
             fieldReasoningSeen = true
@@ -293,8 +281,6 @@ extension Message {
         case .started(let completionID, let model):
             if let completionID { self.completionID = completionID }
             if let model, modelID == nil { modelID = model }
-        case .promptProgress:
-            break
         case .blockAdded(let index, let block):
             if index < blocks.count {
                 blocks[index] = block

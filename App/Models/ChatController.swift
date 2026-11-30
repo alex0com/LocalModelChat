@@ -27,7 +27,6 @@ final class ChatController {
     private(set) var lastError: InferenceError?
     /// Throttled copies for SwiftUI (≈10 Hz).
     private(set) var liveMetrics: GenerationMetrics?
-    private(set) var liveProgress: PromptProgress?
     private(set) var pathMessageCount = 0
     /// Bumped when this chat's settings change (the inspector re-reads them).
     private(set) var settingsRevision = 0
@@ -56,7 +55,6 @@ final class ChatController {
     }
     @ObservationIgnored private var dirty = Set<UUID>()
     @ObservationIgnored private var streaming = Set<UUID>()
-    @ObservationIgnored private var progress: [UUID: PromptProgress] = [:]
     @ObservationIgnored private(set) var needsFlush = false
     @ObservationIgnored private var flushScheduled = false
     @ObservationIgnored private var lastLiveUpdate: TimeInterval = 0
@@ -81,9 +79,7 @@ final class ChatController {
         return TranscriptOptions(
             renderUserMarkdown: settings.renderUserMessagesAsMarkdown,
             renderMath: settings.renderMath,
-            showStats: settings.showMessageStats,
-            enableContinue: settings.enableContinue && (workspace?.connection.engine.capabilities.continueFinalMessage ?? false),
-            canStopReasoning: workspace?.canStopReasoning ?? false
+            showStats: settings.showMessageStats
         )
     }
 
@@ -101,7 +97,7 @@ final class ChatController {
                 Task { try? await database?.save(stopped, workspaceID: workspaceID, indexText: false) }
             }
         }
-        _ = transcript.load(tree: tree, leafID: conversation.currentLeafID, streaming: streaming, progress: progress)
+        _ = transcript.load(tree: tree, leafID: conversation.currentLeafID, streaming: streaming)
         pathMessageCount = transcript.path.count
         isLoaded = true
         sink?.transcriptDidUpdate(.full)
@@ -167,13 +163,13 @@ final class ChatController {
         needsFlush = false
         let changed = dirty.compactMap { tree[$0] }
         dirty.removeAll()
-        let update = transcript.update(messages: changed, leafID: conversation.currentLeafID, streaming: streaming, progress: progress)
+        let update = transcript.update(messages: changed, leafID: conversation.currentLeafID, streaming: streaming)
         pathMessageCount = transcript.path.count
         if !update.isEmpty { sink?.transcriptDidUpdate(update) }
     }
 
     private func reloadTranscript() {
-        _ = transcript.load(tree: tree, leafID: conversation.currentLeafID, streaming: streaming, progress: progress)
+        _ = transcript.load(tree: tree, leafID: conversation.currentLeafID, streaming: streaming)
         pathMessageCount = transcript.path.count
         sink?.transcriptDidUpdate(.full)
     }
@@ -250,13 +246,48 @@ final class ChatController {
 
     /// Edits a user message as a new branch and asks again.
     func editAndResend(_ messageID: UUID, text: String) {
-        guard !isGenerating, let original = tree[messageID], original.role == .user, let workspace else { return }
+        guard let original = tree[messageID] else { return }
+        resend(original, text: text, attachments: original.attachments)
+    }
+
+    /// Changes a text attachment of a user message as a new branch and asks again.
+    func editAttachmentAndResend(_ messageID: UUID, attachmentID: UUID, text: String) {
+        guard let original = tree[messageID] else { return }
+        var attachments = original.attachments
+        guard let index = attachments.firstIndex(where: { $0.id == attachmentID }) else { return }
+        attachments[index].text = text
+        resend(original, text: original.text, attachments: attachments)
+    }
+
+    /// Changes a text attachment in place (no new branch).
+    func saveAttachmentEdit(_ messageID: UUID, attachmentID: UUID, text: String) {
+        guard var message = tree[messageID], let workspace,
+              let index = message.attachments.firstIndex(where: { $0.id == attachmentID })
+        else { return }
+        message.attachments[index].text = text
+        message.editedAt = Date()
+        tree.upsert(message)
+        let workspaceID = workspace.workspace.id
+        Task { try? await database?.save(message, workspaceID: workspaceID, indexText: true) }
+        markDirty(messageID)
+    }
+
+    /// A user message with new text or attachments as a sibling of `original`, then a reply to it.
+    private func resend(_ original: Message, text: String, attachments: [Attachment]) {
+        guard !isGenerating, original.role == .user, let workspace else { return }
+        // Fresh IDs: attachment bytes are stored per attachment ID, and sharing one with the
+        // original would move them to this branch (and delete them along with it).
+        let copies = attachments.map { attachment in
+            var copy = attachment
+            copy.id = UUID()
+            return copy
+        }
         let message = Message(
             conversationID: id,
             parentID: original.parentID,
             role: .user,
-            blocks: [.text(text)],
-            attachments: original.attachments,
+            blocks: text.isEmpty ? [] : [.text(text)],
+            attachments: copies,
             modelID: workspace.workspace.modelID,
             editedAt: Date()
         )
@@ -279,11 +310,6 @@ final class ChatController {
         let workspaceID = workspace.workspace.id
         Task { try? await database?.save(message, workspaceID: workspaceID, indexText: true) }
         markDirty(messageID)
-    }
-
-    func continueMessage(_ messageID: UUID) {
-        guard !isGenerating, let message = tree[messageID], message.role == .assistant else { return }
-        startGeneration(.continueMessage(messageID))
     }
 
     /// Deletes a message and everything after it on its branch.
@@ -365,9 +391,6 @@ final class ChatController {
             guard var message = tree[messageID] else { return }
             for change in changes {
                 switch change {
-                case .promptProgress(let value):
-                    progress[messageID] = value
-                    updateLive(progress: value)
                 case .metricsUpdated(let metrics):
                     updateLive(metrics: metrics)
                 default:
@@ -375,14 +398,12 @@ final class ChatController {
                 }
                 message.apply(change)
             }
-            if !message.blocks.isEmpty || !message.toolCalls.isEmpty { progress[messageID] = nil }
             tree.upsert(message)
             markDirty(messageID)
         case .messageUpdated(let message):
             tree.upsert(message)
             if message.state != .streaming {
                 streaming.remove(message.id)
-                progress[message.id] = nil
             } else {
                 streaming.insert(message.id)
             }
@@ -410,8 +431,6 @@ final class ChatController {
             isGenerating = false
             let wasStreaming = streaming
             streaming.removeAll()
-            progress = [:]
-            liveProgress = nil
             for id in wasStreaming { markDirty(id) }
             if let error, !error.isCancellation {
                 lastError = error
@@ -434,10 +453,8 @@ final class ChatController {
         }
     }
 
-    private func updateLive(metrics: GenerationMetrics? = nil, progress: PromptProgress? = nil) {
+    private func updateLive(metrics: GenerationMetrics) {
         let now = ProcessInfo.processInfo.systemUptime
-        if let progress { liveProgress = progress }
-        guard let metrics else { return }
         if now - lastLiveUpdate > 0.1 || liveMetrics == nil {
             lastLiveUpdate = now
             liveMetrics = metrics
@@ -448,20 +465,6 @@ final class ChatController {
         guard let workspace else { return }
         Task { await workspace.engine.cancel(conversationID: id) }
         workspace.cancelPending(conversationID: id)
-    }
-
-    /// llama.cpp: end the thinking phase of the running completion.
-    func stopThinking() {
-        guard let workspace, let messageID = streaming.first, let completionID = tree[messageID]?.completionID else { return }
-        let client = LlamaCppClient(connection: workspace.connection, apiKey: workspace.apiKey)
-        let model = workspace.workspace.modelID
-        Task {
-            do {
-                _ = try await client.stopReasoning(completionID: completionID, model: model)
-            } catch {
-                workspace.app.showError("Couldn't stop thinking: \(error.localizedDescription)")
-            }
-        }
     }
 
     func takeSteeringMessage() -> String? {

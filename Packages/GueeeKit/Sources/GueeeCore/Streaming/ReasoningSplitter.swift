@@ -2,8 +2,8 @@ import Foundation
 
 /// Separates inline reasoning from visible content in streamed text.
 ///
-/// Handles reasoning tags (`<think>`…`</think>`, `[THINK]`…`[/THINK]`, …) split across chunk
-/// boundaries, templates that open the tag in the prompt (only `</think>` appears in the
+/// Detects the common reasoning tags (`<think>`…`</think>`, `[THINK]`…`[/THINK]`, …) split across
+/// chunk boundaries, templates that open the tag in the prompt (only `</think>` appears in the
 /// output), and OpenAI Harmony channels. Reasoning that arrives in a separate field
 /// (`reasoning_content`, `reasoning`) doesn't go through the splitter.
 public struct ReasoningSplitter: Sendable {
@@ -44,28 +44,28 @@ public struct ReasoningSplitter: Sendable {
     private var harmonyEngaged = false
 
     /// - Parameters:
-    ///   - format: From the model profile.
     ///   - enabled: `false` passes everything through as content ("disable reasoning parsing").
-    ///   - thinkingDisabled: The user turned thinking off, so a start-inside template won't open a tag.
-    public init(format: ReasoningFormat, enabled: Bool = true, thinkingDisabled: Bool = false) {
+    ///   - startsOpenWith: The chat template opens this tag in the prompt, so the reply starts
+    ///     inside it and only the closing tag appears.
+    public init(enabled: Bool = true, startsOpenWith tags: (open: String, close: String)? = nil) {
         self.enabled = enabled
-        switch format {
-        case .none:
-            pairs = []
-            harmony = false
-            mayStartInside = false
-        case .auto:
+        if let tags {
+            let pair = TagPair(open: tags.open, close: tags.close)
+            pairs = [pair] + Self.autoPairs.filter { $0 != pair }
+        } else {
             pairs = Self.autoPairs
-            harmony = true
-            mayStartInside = false
-        case .harmony:
-            pairs = []
-            harmony = true
-            mayStartInside = false
-        case .tags(let open, let close, let startInside):
-            pairs = [TagPair(open: open, close: close)]
-            harmony = false
-            mayStartInside = startInside && !thinkingDisabled
+        }
+        harmony = true
+        mayStartInside = tags != nil
+    }
+
+    /// A splitter for a model's template and Thinking choice.
+    public init(settings: EffectiveSettings, enabled: Bool = true) {
+        let template = settings.thinkingTemplate
+        if settings.reasoningStartsOpen, let open = template?.openTag, let close = template?.closeTag {
+            self.init(enabled: enabled, startsOpenWith: (open, close))
+        } else {
+            self.init(enabled: enabled)
         }
     }
 

@@ -1,8 +1,7 @@
 import GueeeCore
 import SwiftUI
 
-/// Every model a server lists, searchable. On llama.cpp routers, models can be loaded and
-/// unloaded with swipe actions.
+/// Every model a server lists, searchable.
 struct ModelPickerSheet: View {
     let connectionID: UUID
     let title: String
@@ -14,11 +13,9 @@ struct ModelPickerSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var models: [RemoteModel] = []
-    @State private var isRouter = false
     @State private var error: InferenceError?
     @State private var isLoading = true
     @State private var query = ""
-    @State private var busyModelID: String?
 
     var body: some View {
         NavigationStack {
@@ -70,7 +67,7 @@ struct ModelPickerSheet: View {
     private var visible: [RemoteModel] {
         let sorted = ModelNameFormatter.sortedByShortName(models.filter { $0.id != excludedModelID }) { $0.id }
         guard !query.isEmpty else { return sorted }
-        return sorted.filter { $0.id.localizedCaseInsensitiveContains(query) || $0.aliases.contains { $0.localizedCaseInsensitiveContains(query) } }
+        return sorted.filter { $0.id.localizedCaseInsensitiveContains(query) }
     }
 
     private var addedIDs: Set<String> {
@@ -85,23 +82,9 @@ struct ModelPickerSheet: View {
             Haptics.tap()
             onPick(model.id)
         } label: {
-            HStack {
-                ModelRow(model: model)
-                if busyModelID == model.id { ProgressView() }
-            }
+            ModelRow(model: model)
         }
         .accessibilityHint("\(actionLabel) \(model.displayName)")
-        .swipeActions(edge: .trailing) {
-            if isRouter {
-                if model.loadState == .loaded {
-                    Button("Unload", systemImage: "eject") { Task { await setLoaded(model.id, false) } }
-                        .tint(.orange)
-                } else {
-                    Button("Load", systemImage: "bolt") { Task { await setLoaded(model.id, true) } }
-                        .tint(.green)
-                }
-            }
-        }
     }
 
     private func load() async {
@@ -109,32 +92,11 @@ struct ModelPickerSheet: View {
         isLoading = true
         error = nil
         let key = app.apiKey(for: connection)
-        let probe = await ServerProbe(connection: connection, apiKey: key).probe()
-        if probe.capabilities.reachable, !probe.capabilities.models.isEmpty {
-            models = probe.capabilities.models
-            isRouter = probe.capabilities.isRouter
-        } else {
-            do {
-                models = try await ProviderFactory.make(connection: connection, apiKey: key).listModels()
-            } catch {
-                self.error = InferenceError.from(error)
-            }
+        do {
+            models = try await ProviderFactory.make(connection: connection, apiKey: key).listModels()
+        } catch {
+            self.error = InferenceError.from(error)
         }
         isLoading = false
-    }
-
-    private func setLoaded(_ modelID: String, _ loaded: Bool) async {
-        guard let connection else { return }
-        busyModelID = modelID
-        defer { busyModelID = nil }
-        let client = LlamaCppClient(connection: connection, apiKey: app.apiKey(for: connection))
-        do {
-            if loaded { try await client.loadModel(modelID) } else { try await client.unloadModel(modelID) }
-            Haptics.success()
-        } catch {
-            app.showError("Couldn't \(loaded ? "load" : "unload") \(ModelNameFormatter.shortName(modelID)): \(error.localizedDescription)")
-        }
-        await load()
-        await app.refreshServer(connectionID)
     }
 }

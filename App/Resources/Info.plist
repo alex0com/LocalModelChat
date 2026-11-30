@@ -53,11 +53,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>GUeeeChat connects to the AI model servers you choose on your network, and can look for them on your Wi-Fi.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_http._tcp</string>
-	</array>
+	<string>GUeeeChat connects to the AI model servers you add on your network.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to send to a model that understands images.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

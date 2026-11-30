@@ -18,7 +18,7 @@ public struct ToolExecutionContext: Sendable {
     }
 }
 
-/// A source of tools: the MCP host, llama.cpp server tools.
+/// A source of tools (the MCP host).
 public protocol ToolProviding: Sendable {
     /// Tools offered for this selection, with `name == originalName` (the router assigns wire names).
     func tools(for selection: ToolSelection) async -> [ToolDefinition]
@@ -151,36 +151,5 @@ final class TaskBox: @unchecked Sendable {
         work?.cancel()
         timer?.cancel()
         onCancel?()
-    }
-}
-
-/// llama.cpp server tools (`--tools`, `--mcp-servers-config`) exposed through `/tools`.
-public final class LlamaServerToolSource: ToolProviding, @unchecked Sendable {
-    private let client: LlamaCppClient
-    private let lock = NSLock()
-    private var cached: [ToolDefinition]?
-
-    public init(client: LlamaCppClient) {
-        self.client = client
-    }
-
-    public func tools(for selection: ToolSelection) async -> [ToolDefinition] {
-        guard selection.serverToolsEnabled else { return [] }
-        if let cached = lock.withLock({ cached }) { return cached }
-        let tools = ((try? await client.tools()) ?? []).map(\.toolDefinition)
-        lock.withLock { cached = tools }
-        return tools
-    }
-
-    public func refresh() {
-        lock.withLock { cached = nil }
-    }
-
-    public func canExecute(_ tool: ToolDefinition) -> Bool {
-        tool.sourceKind == .serverTools
-    }
-
-    public func execute(_ tool: ToolDefinition, arguments: JSONValue, context: ToolExecutionContext) async throws -> ToolResult {
-        try await client.executeTool(name: tool.originalName, arguments: arguments, workingDirectory: context.workingDirectory, timeout: context.timeout)
     }
 }

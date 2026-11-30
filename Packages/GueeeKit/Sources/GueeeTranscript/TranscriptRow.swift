@@ -10,7 +10,6 @@ public struct TranscriptRow: Identifiable, Sendable {
         case thinking(ThinkingContent)
         case markdown(MarkdownContent)
         case toolCall(ToolCallContent)
-        case promptProgress(PromptProgress)
         case notice(NoticeContent)
         case footer(FooterContent)
     }
@@ -91,8 +90,6 @@ public struct ThinkingContent: Sendable, Hashable {
     public var text: String
     public var isStreaming: Bool
     public var duration: TimeInterval?
-    /// llama.cpp's stop-reasoning control is available for this message.
-    public var canStop: Bool
 }
 
 public struct MarkdownContent: Sendable {
@@ -125,7 +122,6 @@ public struct FooterContent: Sendable, Hashable {
     public var isStreaming: Bool
     public var state: MessageState
     public var branch: BranchInfo
-    public var canContinue: Bool
     public var hasReasoning: Bool
     public var modelID: String?
 }

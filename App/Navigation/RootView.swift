@@ -94,7 +94,7 @@ private struct SplitView: View {
         .onChange(of: sizeClass, initial: true) { _, sizeClass in
             navigator.isCompact = sizeClass == .compact
         }
-        .sheet(item: $navigator.sheet) { sheet in
+        .sheet(item: $navigator.sheet, onDismiss: navigator.sheetDidDismiss) { sheet in
             sheetContent(sheet)
         }
         .sheet(item: Binding(get: { app.interactions.current }, set: { if $0 == nil { app.interactions.finish(.cancel) } })) { request in
@@ -120,8 +120,9 @@ private struct SplitView: View {
             SettingsView(navigator: navigator)
         case .addServer:
             AddServerView { connection, modelID in
-                navigator.sheet = nil
-                if let modelID { navigator.openModel(connectionID: connection.id, modelID: modelID, newChat: true) }
+                navigator.dismissSheet {
+                    if let modelID { navigator.openModel(connectionID: connection.id, modelID: modelID, newChat: true) }
+                }
             }
             .interactiveDismissDisabled(app.connections.isEmpty)
         case .editServer(let id):
@@ -130,8 +131,7 @@ private struct SplitView: View {
             }
         case .addModel(let connectionID), .otherModel(let connectionID):
             ModelPickerSheet(connectionID: connectionID, title: "Add Model", actionLabel: "Open") { modelID in
-                navigator.sheet = nil
-                navigator.openModel(connectionID: connectionID, modelID: modelID)
+                navigator.dismissSheet { navigator.openModel(connectionID: connectionID, modelID: modelID) }
             }
         case .continueWithModel(let conversationID, let workspaceID):
             if let workspace = app.workspace(workspaceID) {
@@ -142,12 +142,13 @@ private struct SplitView: View {
                     excludedModelID: workspace.modelID,
                     footer: "The chat is copied to the model you choose. The original stays here."
                 ) { modelID in
-                    navigator.sheet = nil
-                    Task {
-                        guard let conversation = try? await app.database.conversation(id: conversationID),
-                              let result = await app.continueConversation(conversation, connectionID: workspace.connectionID, modelID: modelID)
-                        else { return }
-                        navigator.open(workspaceID: result.workspaceID, conversationID: result.conversationID)
+                    navigator.dismissSheet {
+                        Task {
+                            guard let conversation = try? await app.database.conversation(id: conversationID),
+                                  let result = await app.continueConversation(conversation, connectionID: workspace.connectionID, modelID: modelID)
+                            else { return }
+                            navigator.open(workspaceID: result.workspaceID, conversationID: result.conversationID)
+                        }
                     }
                 }
             }

@@ -20,7 +20,7 @@ struct SettingsView: View {
                                 StatusDot(status: app.serverState(connection.id).status)
                                 VStack(alignment: .leading) {
                                     Text(connection.name)
-                                    Text("\(connection.engine.displayName) · \(connection.hostDescription)")
+                                    Text("\(connection.kindLabel) · \(connection.hostDescription)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -37,7 +37,6 @@ struct SettingsView: View {
                     NavigationLink { TextSettings() } label: { Label("Text", systemImage: "textformat.size") }
                     NavigationLink { ChatSettings() } label: { Label("Chat", systemImage: "bubble.left.and.text.bubble.right") }
                     NavigationLink { ToolsSettings() } label: { Label("Tools & MCP", systemImage: "wrench.and.screwdriver") }
-                    NavigationLink { ProfilesView() } label: { Label("Model Profiles", systemImage: "cpu") }
                     NavigationLink { AdvancedSettings() } label: { Label("Advanced", systemImage: "slider.horizontal.3") }
                 }
 
@@ -85,11 +84,6 @@ private struct GeneralSettings: View {
                 Stepper("Keep Deleted Chats \(store.settings.keepDeletedDays) Days", value: $store.settings.keepDeletedDays, in: 1...365)
             } header: {
                 Text("Deleting")
-            }
-            Section {
-                Toggle("Look for Servers on the Network", isOn: $store.settings.localDiscoveryEnabled)
-            } footer: {
-                Text("When you add a server, the usual ports of llama.cpp, vLLM, mlx, LM Studio and Ollama are checked on your Wi-Fi network.")
             }
             Section {
                 Toggle("Haptics", isOn: $store.settings.haptics)
@@ -202,7 +196,6 @@ private struct ChatSettings: View {
                 Toggle("Expand Tool Calls", isOn: $store.settings.alwaysExpandToolCalls)
                 Toggle("Show Code Blocks at Full Height", isOn: $store.settings.fullHeightCodeBlocks)
                 Toggle("Scroll Along While Generating", isOn: Binding(get: { !store.settings.disableAutoScroll }, set: { store.settings.disableAutoScroll = !$0 }))
-                Toggle("Offer Continue", isOn: $store.settings.enableContinue)
             }
             Section {
                 Stepper("Paste as File Over \(store.settings.pasteLongTextToFileLength) Characters", value: $store.settings.pasteLongTextToFileLength, in: 500...50_000, step: 500)
@@ -257,9 +250,8 @@ private struct AdvancedSettings: View {
             Section {
                 Toggle("Show Raw Output Option", isOn: $store.settings.showRawOutputToggle)
                 Toggle("Don't Separate Thinking", isOn: $store.settings.disableReasoningParsing)
-                Toggle("Leave Thinking Out of Context", isOn: $store.settings.excludeReasoningFromContext)
             } footer: {
-                Text("Leaving earlier thinking out of the conversation sent to the model saves context. Some models (marked in their profile) keep it anyway.")
+                Text("Earlier thinking is sent back with each request, and the model's chat template decides whether to use it.")
             }
             Section {
                 Button("Reset All Settings", role: .destructive) { confirmReset = true }

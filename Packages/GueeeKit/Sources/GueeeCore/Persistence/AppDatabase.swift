@@ -90,6 +90,10 @@ public final class AppDatabase: Sendable {
                 CREATE VIRTUAL TABLE message_fts USING fts5(body, messageID UNINDEXED, conversationID UNINDEXED, workspaceID UNINDEXED, tokenize = 'unicode61');
                 """)
         }
+        migrator.registerMigration("v2-no-model-profiles") { db in
+            try db.execute(sql: "DROP TABLE IF EXISTS custom_profile")
+            try db.execute(sql: "DROP TABLE IF EXISTS hidden_profile")
+        }
         return migrator
     }
 }
@@ -106,7 +110,7 @@ enum DBCoding {
     }
 }
 
-// MARK: - Connections, workspaces, MCP servers, profiles
+// MARK: - Connections, workspaces, MCP servers
 
 extension AppDatabase {
     public func connections() async throws -> [ServerConnection] {
@@ -262,38 +266,6 @@ extension AppDatabase {
     public func deleteMCPServer(id: UUID) async throws {
         try await writer.write { db in
             try db.execute(sql: "DELETE FROM mcp_server WHERE id = ?", arguments: [id.uuidString])
-        }
-    }
-
-    public func customProfiles() async throws -> [ModelProfile] {
-        try await writer.read { db in
-            try Data.fetchAll(db, sql: "SELECT json FROM custom_profile").compactMap { try? DBCoding.decode(ModelProfile.self, $0) }
-        }
-    }
-
-    public func saveCustomProfiles(_ profiles: [ModelProfile]) async throws {
-        let rows = try profiles.map { ($0.id, try DBCoding.encode($0)) }
-        try await writer.write { db in
-            try db.execute(sql: "DELETE FROM custom_profile")
-            for (id, data) in rows {
-                try db.execute(sql: "INSERT INTO custom_profile (id, json) VALUES (?, ?)", arguments: [id, data])
-            }
-        }
-    }
-
-    /// Built-in profiles the user deleted.
-    public func hiddenProfileIDs() async throws -> Set<String> {
-        try await writer.read { db in
-            Set(try String.fetchAll(db, sql: "SELECT id FROM hidden_profile"))
-        }
-    }
-
-    public func saveHiddenProfileIDs(_ ids: Set<String>) async throws {
-        try await writer.write { db in
-            try db.execute(sql: "DELETE FROM hidden_profile")
-            for id in ids.sorted() {
-                try db.execute(sql: "INSERT INTO hidden_profile (id) VALUES (?)", arguments: [id])
-            }
         }
     }
 }

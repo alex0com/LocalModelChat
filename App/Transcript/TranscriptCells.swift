@@ -53,7 +53,6 @@ final class TextBlockCell: UICollectionViewListCell {
     private let container = UIView()
     private let stack = UIStackView()
     private let header = UIButton(type: .system)
-    private let stopButton = UIButton(type: .system)
     private let headerRow = UIStackView()
     private let attachments = UIStackView()
     private let attachmentsScroll = UIScrollView()
@@ -69,7 +68,6 @@ final class TextBlockCell: UICollectionViewListCell {
     private var barWidth: NSLayoutConstraint?
     private var textLeadingToBar: NSLayoutConstraint?
     private var onHeaderTap: (() -> Void)?
-    private var onStop: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -90,17 +88,11 @@ final class TextBlockCell: UICollectionViewListCell {
         header.configuration = headerConfig
         header.contentHorizontalAlignment = .leading
         header.addAction(UIAction { [weak self] _ in self?.onHeaderTap?() }, for: .primaryActionTriggered)
-        var stopConfig = UIButton.Configuration.bordered()
-        stopConfig.title = "Stop Thinking"
-        stopConfig.buttonSize = .mini
-        stopButton.configuration = stopConfig
-        stopButton.addAction(UIAction { [weak self] _ in self?.onStop?() }, for: .primaryActionTriggered)
         headerRow.axis = .horizontal
         headerRow.spacing = 8
         headerRow.alignment = .center
         headerRow.addArrangedSubview(header)
         headerRow.addArrangedSubview(UIView())
-        headerRow.addArrangedSubview(stopButton)
         stack.addArrangedSubview(headerRow)
 
         attachments.axis = .horizontal
@@ -207,7 +199,7 @@ final class TextBlockCell: UICollectionViewListCell {
             textView.attributedText = host.renderer.plain(content.text, style: style)
         }
         bubble.superview?.isHidden = content.text.isEmpty
-        configureAttachments(content.attachments, message: message)
+        configureAttachments(content.attachments, message: message, host: host)
         accessibilityLabel = "You: " + content.text
     }
 
@@ -248,8 +240,6 @@ final class TextBlockCell: UICollectionViewListCell {
         header.configuration = config
         header.accessibilityHint = expanded ? "Hides the thinking" : "Shows the thinking"
         onHeaderTap = { [weak host] in host?.toggleThinking(rowID, content: content) }
-        stopButton.isHidden = !content.canStop
-        onStop = { [weak host] in host?.controller.stopThinking() }
         bubble.superview?.isHidden = !expanded
         if expanded {
             let style = MarkdownStyle(font: host.theme.thinkingFont, color: TranscriptColors.secondaryText, lineHeightMultiple: host.theme.lineHeightMultiple, paragraphSpacing: host.theme.paragraphSpacing * 0.8)
@@ -267,22 +257,33 @@ final class TextBlockCell: UICollectionViewListCell {
         accessibilityLabel = title
     }
 
-    private func configureAttachments(_ summaries: [AttachmentSummary], message: Message?) {
+    private func configureAttachments(_ summaries: [AttachmentSummary], message: Message?, host: TranscriptViewController) {
         attachments.arrangedSubviews.forEach { $0.removeFromSuperview() }
         attachmentsScroll.isHidden = summaries.isEmpty
         guard !summaries.isEmpty else { return }
         attachments.addArrangedSubview(UIView()) // pushes tiles to the trailing side
         for summary in summaries {
             let attachment = message?.attachments.first { $0.id == summary.id }
-            attachments.addArrangedSubview(AttachmentTile(summary: summary, thumbnail: attachment.flatMap { AttachmentLoader.thumbnail(for: $0) }))
+            let tile = AttachmentTile(summary: summary, thumbnail: attachment.flatMap { AttachmentLoader.thumbnail(for: $0) })
+            if let messageID = message?.id {
+                tile.onTap = { [weak host] in host?.openAttachment(messageID: messageID, attachmentID: summary.id) }
+                tile.menu = { [weak host] in host?.attachmentMenu(messageID: messageID, attachmentID: summary.id) ?? [] }
+            }
+            attachments.addArrangedSubview(tile)
         }
     }
 }
 
-/// An image thumbnail or a file chip in a user message.
-private final class AttachmentTile: UIView {
+/// An image thumbnail or a file chip in a user message. Tapping opens it; a long press shows a menu.
+private final class AttachmentTile: UIView, UIContextMenuInteractionDelegate {
+    var onTap: (() -> Void)?
+    var menu: (() -> [UIMenuElement])?
+
     init(summary: AttachmentSummary, thumbnail: UIImage?) {
         super.init(frame: .zero)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        addInteraction(UIContextMenuInteraction(delegate: self))
+        accessibilityTraits = .button
         translatesAutoresizingMaskIntoConstraints = false
         layer.cornerRadius = 12
         layer.cornerCurve = .continuous
@@ -330,6 +331,18 @@ private final class AttachmentTile: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func tapped() { onTap?() }
+
+    override func accessibilityActivate() -> Bool {
+        onTap?()
+        return onTap != nil
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let items = menu?(), !items.isEmpty else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in UIMenu(children: items) }
+    }
 }
 
 /// A code block: language, Copy / Save / Preview, horizontally scrolling code.

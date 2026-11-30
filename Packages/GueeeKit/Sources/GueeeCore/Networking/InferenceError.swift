@@ -71,14 +71,14 @@ public enum InferenceError: Error, LocalizedError, Sendable, Equatable {
     /// What the user can do about it.
     public var recoverySuggestion: String? {
         switch self {
-        case .connectionRefused: "Is the server running, and is it listening on the network (for example llama-server --host 0.0.0.0)? Check the server's address and port."
+        case .connectionRefused: "Is the server running, and is it listening on the network (not only on localhost)? Check the server's address and port."
         case .cannotFindHost: "Check the host name in the server settings, and that this device is on the same network or VPN as the server."
         case .timedOut: "The server took too long to respond. Long prompts can take minutes on local machines; raise the request timeout in the server settings."
         case .http(401, _), .http(403, _): "Check the API key in the server settings."
-        case .http(404, _): "The server doesn't have this endpoint. Check the API prefix (usually /v1) and the engine preset."
+        case .http(404, _): "The server doesn't have this endpoint. Check the address: OpenAI-compatible servers usually end in /v1."
         case .http(503, _): "The server is busy or still loading the model. Try again in a moment."
         case .http(let status, let message) where status == 400 && message.lowercased().contains("tool"):
-            "Tool calling may not be enabled on the server. llama.cpp needs --jinja; vLLM needs --enable-auto-tool-choice and a --tool-call-parser."
+            "Tool calling may not be enabled on the server for this model."
         default: nil
         }
     }

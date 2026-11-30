@@ -5,12 +5,13 @@ import FoundationNetworking
 import Testing
 @testable import GueeeCore
 
-/// End-to-end tests against `Tools/MockServer/mock_server.py` over real HTTP.
-/// Skipped when python3 isn't available.
+/// End-to-end tests against `Tools/MockServer/mock_server.py` over real HTTP. The mock's
+/// `--engine` only changes how it formats replies, so the generic client is checked against the
+/// styles different servers use. Skipped when python3 isn't available.
 @Suite("Mock server integration", .serialized, .enabled(if: RepoPaths.python != nil))
 struct IntegrationTests {
-    func connection(_ engine: EngineKind, _ server: MockServerProcess) -> ServerConnection {
-        var connection = ServerConnection.preset(engine, baseURL: server.baseURL)
+    func connection(_ server: MockServerProcess) -> ServerConnection {
+        var connection = ServerConnection.openAICompatible(baseURL: server.baseURL)
         connection.requestTimeout = 30
         return connection
     }
@@ -18,19 +19,18 @@ struct IntegrationTests {
     @Test func streamsReasoningContentAndTimings() async throws {
         let server = try #require(MockServerProcess(engine: "llamacpp"))
         defer { server.stop() }
-        let provider = OpenAIChatProvider(connection: connection(.llamaCpp, server), apiKey: nil)
+        let provider = OpenAIChatProvider(connection: connection(server), apiKey: nil)
         let events = try await collect(provider.stream(ChatRequest(model: "mock", messages: [.text(.user, "please think")])))
         #expect(events.reasoning.contains("think briefly"))
         #expect(events.content == "After thinking: **OK**.")
         #expect(events.contains { if case .serverTimings = $0 { return true } else { return false } })
-        #expect(events.contains { if case .promptProgress = $0 { return true } else { return false } })
         #expect(events.last == .finished(.stop))
     }
 
     @Test func vllmStyleReasoningAndUsage() async throws {
         let server = try #require(MockServerProcess(engine: "vllm"))
         defer { server.stop() }
-        let provider = OpenAIChatProvider(connection: connection(.vllm, server), apiKey: nil)
+        let provider = OpenAIChatProvider(connection: connection(server), apiKey: nil)
         let events = try await collect(provider.stream(ChatRequest(model: "mock", messages: [.text(.user, "think please")])))
         #expect(!events.reasoning.isEmpty)
         #expect(events.contains { if case .usage(let usage) = $0 { return usage.completionTokens != nil } else { return false } })
@@ -41,9 +41,9 @@ struct IntegrationTests {
     @Test func toolCallScenario() async throws {
         let server = try #require(MockServerProcess(engine: "llamacpp"))
         defer { server.stop() }
-        let provider = OpenAIChatProvider(connection: connection(.llamaCpp, server), apiKey: nil)
+        let provider = OpenAIChatProvider(connection: connection(server), apiKey: nil)
         let request = ChatRequest(model: "mock", messages: [.text(.user, "use the tool please")], tools: [CurlRenderer.exampleTool])
-        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(format: .auto))
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter())
         for try await event in provider.stream(request) { _ = accumulator.apply(event) }
         let calls = accumulator.finalizeToolCalls()
         #expect(calls.first?.name == "get_current_time")
@@ -54,7 +54,7 @@ struct IntegrationTests {
     @Test func midStreamErrorSurfaces() async throws {
         let server = try #require(MockServerProcess(engine: "generic"))
         defer { server.stop() }
-        let provider = OpenAIChatProvider(connection: connection(.genericOpenAI, server), apiKey: nil)
+        let provider = OpenAIChatProvider(connection: connection(server), apiKey: nil)
         await #expect(throws: InferenceError.server("Mock server error in the middle of the stream")) {
             _ = try await collect(provider.stream(ChatRequest(model: "mock", messages: [.text(.user, "trigger an error now")])))
         }
@@ -63,16 +63,16 @@ struct IntegrationTests {
     @Test func httpErrorsAndAuth() async throws {
         let server = try #require(MockServerProcess(engine: "generic", extra: ["--api-key", "secret"]))
         defer { server.stop() }
-        let unauthorized = OpenAIChatProvider(connection: connection(.genericOpenAI, server), apiKey: "wrong")
+        let unauthorized = OpenAIChatProvider(connection: connection(server), apiKey: "wrong")
         await #expect(throws: InferenceError.http(status: 401, message: "Invalid API key")) {
             _ = try await unauthorized.listModels()
         }
-        let authorized = OpenAIChatProvider(connection: connection(.genericOpenAI, server), apiKey: "secret")
+        let authorized = OpenAIChatProvider(connection: connection(server), apiKey: "secret")
         #expect(try await authorized.listModels().count == 1)
     }
 
     @Test func connectionRefused() async {
-        var connection = ServerConnection.preset(.llamaCpp, baseURL: URL(string: "http://127.0.0.1:1")!)
+        var connection = ServerConnection.openAICompatible(baseURL: URL(string: "http://127.0.0.1:1")!)
         connection.requestTimeout = 5
         let provider = OpenAIChatProvider(connection: connection, apiKey: nil)
         do {
@@ -89,7 +89,7 @@ struct IntegrationTests {
     @Test func cancellationStopsQuickly() async throws {
         let server = try #require(MockServerProcess(engine: "llamacpp", extra: ["--tps", "40"]))
         defer { server.stop() }
-        let provider = OpenAIChatProvider(connection: connection(.llamaCpp, server), apiKey: nil)
+        let provider = OpenAIChatProvider(connection: connection(server), apiKey: nil)
         let start = Date()
         let task = Task {
             var count = 0
@@ -105,67 +105,27 @@ struct IntegrationTests {
         #expect(Date().timeIntervalSince(start) < 5)
     }
 
-    @Test func probeAndDiscovery() async throws {
-        let server = try #require(MockServerProcess(engine: "llamacpp", extra: ["--vision", "--server-tools"]))
-        defer { server.stop() }
-        let probe = await ServerProbe(connection: connection(.llamaCpp, server), apiKey: nil).probe()
-        #expect(probe.error == nil)
-        #expect(probe.status == .online)
-        #expect(probe.capabilities.contextLength == 32768)
-        #expect(probe.capabilities.vision == true)
-        #expect(probe.capabilities.serverToolsAvailable)
-        #expect(probe.capabilities.defaultSampling[.temperature] == .double(0.8))
-
-        let found = await LocalDiscovery.scan(ports: [server.port])
-        #expect(found.first?.engine == .llamaCpp)
-        #expect(found.first?.models == ["mock-qwen3-8b"])
-
-        let client = LlamaCppClient(connection: connection(.llamaCpp, server), apiKey: nil)
-        let tools = try await client.tools()
-        #expect(tools.first?.name == "read_file")
-        let result = try await client.executeTool(name: "read_file", arguments: ["path": "a.txt"], workingDirectory: "/tmp")
-        #expect(result.textForModel == "contents of a.txt")
-        #expect(try await client.stopReasoning(completionID: "x", model: nil))
-        #expect(try await client.applyTemplate(messages: [.text(.user, "hi")]).contains("<|im_start|>user"))
-    }
-
-    @Test func genericConnectionReadsVisionFromLlamaCppProps() async throws {
-        let server = try #require(MockServerProcess(engine: "llamacpp", extra: ["--vision"]))
-        defer { server.stop() }
-        let probe = await ServerProbe(connection: connection(.genericOpenAI, server), apiKey: nil).probe()
-        #expect(probe.error == nil)
-        #expect(probe.status == .online)
-        #expect(probe.capabilities.vision == true)
-        // Only modalities: llama.cpp's sampling defaults and template stay out of generic connections.
-        #expect(probe.capabilities.defaultSampling.isEmpty)
-        #expect(probe.capabilities.chatTemplate == nil)
-
-        let textOnly = try #require(MockServerProcess(engine: "llamacpp"))
-        defer { textOnly.stop() }
-        let textProbe = await ServerProbe(connection: connection(.genericOpenAI, textOnly), apiKey: nil).probe()
-        #expect(textProbe.capabilities.vision == false)
-    }
-
-    @Test func genericConnectionWithoutPropsStaysUnknown() async throws {
+    @Test func probeListsModels() async throws {
         let server = try #require(MockServerProcess(engine: "vllm"))
         defer { server.stop() }
-        let probe = await ServerProbe(connection: connection(.genericOpenAI, server), apiKey: nil).probe()
+        let probe = await ServerProbe(connection: connection(server), apiKey: nil).probe()
         #expect(probe.error == nil)
         #expect(probe.status == .online)
-        #expect(probe.capabilities.vision == nil)
+        #expect(probe.capabilities.models.map(\.id) == ["mock-qwen3-8b"])
+        #expect(probe.capabilities.contextLength(for: "mock-qwen3-8b") == 32768)
     }
 
-    @Test func discoveryDetectsVLLM() async throws {
-        let server = try #require(MockServerProcess(engine: "vllm"))
-        defer { server.stop() }
-        let found = await LocalDiscovery.scan(ports: [server.port])
-        #expect(found.first?.engine == .vllm)
+    @Test func probeReportsAnOfflineServer() async {
+        var connection = ServerConnection.openAICompatible(baseURL: URL(string: "http://127.0.0.1:1")!)
+        connection.requestTimeout = 5
+        let probe = await ServerProbe(connection: connection, apiKey: nil).probe()
+        if case .offline = probe.status {} else { Issue.record("expected offline, got \(probe.status)") }
     }
 
     @Test func connectionTesterPasses() async throws {
-        let server = try #require(MockServerProcess(engine: "llamacpp", extra: ["--vision"]))
+        let server = try #require(MockServerProcess(engine: "vllm", extra: ["--vision"]))
         defer { server.stop() }
-        let tester = ConnectionTester(connection: connection(.llamaCpp, server), apiKey: nil, profiles: .bundled())
+        let tester = ConnectionTester(connection: connection(server), apiKey: nil)
         var last: [ConnectionTestStep] = []
         for await steps in tester.run(.init(modelID: "mock-qwen3-8b", testVision: true, testToolCalling: true)) {
             last = steps
@@ -178,9 +138,9 @@ struct IntegrationTests {
     }
 
     @Test func connectionTesterReportsNoVision() async throws {
-        let server = try #require(MockServerProcess(engine: "llamacpp"))
+        let server = try #require(MockServerProcess(engine: "vllm"))
         defer { server.stop() }
-        let tester = ConnectionTester(connection: connection(.llamaCpp, server), apiKey: nil, profiles: .bundled())
+        let tester = ConnectionTester(connection: connection(server), apiKey: nil)
         var last: [ConnectionTestStep] = []
         for await steps in tester.run(.init(testVision: true)) { last = steps }
         #expect(last.first { $0.id == .vision }?.status == .skipped)
@@ -189,11 +149,12 @@ struct IntegrationTests {
     @Test func anthropicProviderAgainstMock() async throws {
         let server = try #require(MockServerProcess(engine: "generic"))
         defer { server.stop() }
-        var anthropic = ServerConnection.preset(.anthropic, baseURL: server.baseURL)
+        var anthropic = ServerConnection.anthropic()
+        anthropic.baseURL = server.baseURL
         anthropic.requestTimeout = 30
         let provider = AnthropicMessagesProvider(connection: anthropic, apiKey: "k")
         var settings = EffectiveSettings()
-        settings.thinking = .low
+        settings.thinking = "low"
         let events = try await collect(provider.stream(ChatRequest(model: "claude-test", messages: [.text(.user, "hello")], settings: settings)))
         #expect(events.reasoning == "Thinking about it.")
         #expect(events.content == "Hello from the mock Anthropic API.")
@@ -204,14 +165,13 @@ struct IntegrationTests {
         let server = try #require(MockServerProcess(engine: "llamacpp"))
         defer { server.stop() }
         let database = try AppDatabase.inMemory()
-        let connection = connection(.llamaCpp, server)
+        let connection = connection(server)
         let workspace = Workspace(connectionID: connection.id, modelID: "mock-qwen3-8b")
         let conversation = Conversation(workspaceID: workspace.id)
         try await database.save(conversation)
         let user = Message(conversationID: conversation.id, parentID: nil, role: .user, blocks: [.text("Hello there")])
         try await database.save(user, workspaceID: workspace.id, indexText: true)
-        let profile = ProfileRegistry.bundled().resolve(modelID: workspace.modelID, explicitID: nil)
-        let settings = try SettingsResolver(connection: connection, profile: profile).resolve()
+        let settings = try SettingsResolver(connection: connection).resolve()
         let engine = ChatEngine(store: database, delegate: ScriptedDelegate())
         let request = GenerationRequest(
             mode: .reply(parentID: user.id), workspaceID: workspace.id, conversation: conversation, messages: [user],

@@ -4,28 +4,31 @@ import Foundation
 public struct ToolSelection: Codable, Sendable, Hashable {
     /// Enabled MCP server IDs.
     public var mcpServerIDs: Set<UUID>
-    /// Use the llama.cpp server's own `/tools` when available.
-    public var serverToolsEnabled: Bool
     /// Tool keys (`ToolDefinition.key`) that were switched off individually.
     public var disabledToolKeys: Set<String>
 
-    public init(mcpServerIDs: Set<UUID> = [], serverToolsEnabled: Bool = false, disabledToolKeys: Set<String> = []) {
+    public init(mcpServerIDs: Set<UUID> = [], disabledToolKeys: Set<String> = []) {
         self.mcpServerIDs = mcpServerIDs
-        self.serverToolsEnabled = serverToolsEnabled
         self.disabledToolKeys = disabledToolKeys
     }
 
-    public var isEmpty: Bool { mcpServerIDs.isEmpty && !serverToolsEnabled }
+    public var isEmpty: Bool { mcpServerIDs.isEmpty }
 }
 
 /// Settings that can be layered: connection → workspace (this model) → conversation.
 public struct SettingsOverrides: Codable, Sendable, Hashable {
     public var sampling: SamplingSettings
-    public var thinking: ThinkingLevel?
+    /// A Thinking menu choice (see `ThinkingMenu`); `nil` = inherit.
+    public var thinking: String?
     public var systemPrompt: String?
     public var extraBodyJSON: String?
 
-    public init(sampling: SamplingSettings = SamplingSettings(), thinking: ThinkingLevel? = nil, systemPrompt: String? = nil, extraBodyJSON: String? = nil) {
+    public init(
+        sampling: SamplingSettings = SamplingSettings(),
+        thinking: String? = nil,
+        systemPrompt: String? = nil,
+        extraBodyJSON: String? = nil
+    ) {
         self.sampling = sampling
         self.thinking = thinking
         self.systemPrompt = systemPrompt
@@ -47,6 +50,8 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
     public var connectionID: UUID
     /// The model ID exactly as the server reports it.
     public var modelID: String
+    /// How the model's chat template switches thinking; `nil` = the standard levels.
+    public var thinkingTemplate: TemplateThinking?
     /// "This Model" settings: overrides for this model on this server.
     public var overrides: SettingsOverrides
     public var tools: ToolSelection
@@ -64,6 +69,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
         id: UUID = UUID(),
         connectionID: UUID,
         modelID: String,
+        thinkingTemplate: TemplateThinking? = nil,
         overrides: SettingsOverrides = SettingsOverrides(),
         tools: ToolSelection = ToolSelection(),
         isListed: Bool = true,
@@ -76,6 +82,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
         self.id = id
         self.connectionID = connectionID
         self.modelID = modelID
+        self.thinkingTemplate = thinkingTemplate
         self.overrides = overrides
         self.tools = tools
         self.isListed = isListed

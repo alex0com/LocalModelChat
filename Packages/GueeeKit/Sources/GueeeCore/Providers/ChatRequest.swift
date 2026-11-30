@@ -60,12 +60,8 @@ public struct ChatRequest: Sendable {
     public var messages: [ChatMessage]
     public var settings: EffectiveSettings
     public var tools: [ToolDefinition]
-    /// Continue the last assistant message instead of starting a new one.
-    public var continueFinalMessage: Bool
     /// Strip images when the model can't see them.
     public var supportsVision: Bool
-    /// llama.cpp: `reasoning_format: none` (leave reasoning in the content).
-    public var disableReasoningParsing: Bool
     public var stream: Bool
 
     public init(
@@ -73,18 +69,14 @@ public struct ChatRequest: Sendable {
         messages: [ChatMessage],
         settings: EffectiveSettings = EffectiveSettings(),
         tools: [ToolDefinition] = [],
-        continueFinalMessage: Bool = false,
         supportsVision: Bool = true,
-        disableReasoningParsing: Bool = false,
         stream: Bool = true
     ) {
         self.model = model
         self.messages = messages
         self.settings = settings
         self.tools = tools
-        self.continueFinalMessage = continueFinalMessage
         self.supportsVision = supportsVision
-        self.disableReasoningParsing = disableReasoningParsing
         self.stream = stream
     }
 }
@@ -104,7 +96,7 @@ public struct TokenUsage: Sendable, Hashable {
     }
 }
 
-/// llama.cpp `timings` (and mlx-vlm's partial version).
+/// Server-reported `timings` (llama.cpp and servers built on it), when present.
 public struct ServerTimings: Sendable, Hashable {
     public var promptN: Int?
     public var promptMs: Double?
@@ -120,32 +112,6 @@ public struct ServerTimings: Sendable, Hashable {
         self.predictedMs = predictedMs
         self.cacheN = cacheN
         self.predictedPerSecond = predictedPerSecond
-    }
-}
-
-public struct PromptProgress: Sendable, Hashable {
-    public var processed: Int
-    public var total: Int
-    public var cached: Int
-    public var elapsedMs: Double
-
-    public init(processed: Int, total: Int, cached: Int, elapsedMs: Double) {
-        self.processed = processed
-        self.total = total
-        self.cached = cached
-        self.elapsedMs = elapsedMs
-    }
-
-    public var fraction: Double {
-        guard total > 0 else { return 0 }
-        return min(1, Double(processed) / Double(total))
-    }
-
-    /// Prompt tokens per second so far (excluding cached tokens).
-    public var speed: Double? {
-        let evaluated = processed - cached
-        guard elapsedMs > 0, evaluated > 0 else { return nil }
-        return Double(evaluated) / (elapsedMs / 1000)
     }
 }
 
@@ -172,7 +138,6 @@ public enum FinishReason: String, Sendable, Hashable {
 /// Events emitted while streaming one completion.
 public enum StreamEvent: Sendable, Hashable {
     case started(completionID: String?, model: String?)
-    case promptProgress(PromptProgress)
     case reasoningDelta(String)
     /// Anthropic thinking signature for the current thinking block.
     case reasoningSignature(String)

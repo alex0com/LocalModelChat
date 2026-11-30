@@ -20,6 +20,17 @@ final class ChatPresentation {
     var editingAssistantMessageID: UUID?
     var shareText: String?
     var jumpToLatestVisible = false
+    /// A sent text attachment, open in the viewer sheet.
+    var viewingAttachment: SentAttachment?
+    /// An image or PDF attachment written to a file, open in Quick Look.
+    var quickLookURL: URL?
+}
+
+/// A text attachment of a sent message.
+struct SentAttachment: Identifiable {
+    var messageID: UUID
+    var attachment: Attachment
+    var id: UUID { attachment.id }
 }
 
 /// The transcript: a collection view with one cell per block (user message, thinking, prose,
@@ -359,7 +370,7 @@ final class TranscriptViewController: UIViewController, TranscriptSink, UICollec
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         guard let indexPath = indexPaths.first, let rowID = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[rowID] else { return nil }
         switch row.kind {
-        case .promptProgress, .notice:
+        case .notice:
             return nil
         default:
             break
@@ -408,11 +419,6 @@ final class TranscriptViewController: UIViewController, TranscriptSink, UICollec
             editing.append(UIAction(title: "Regenerate", image: UIImage(systemName: "arrow.clockwise"), attributes: generating ? .disabled : []) { [weak self] _ in
                 self?.controller.regenerate(messageID)
             })
-            if controller.transcript.options.enableContinue, message.toolCalls.isEmpty {
-                editing.append(UIAction(title: "Continue", image: UIImage(systemName: "text.append"), attributes: generating ? .disabled : []) { [weak self] _ in
-                    self?.controller.continueMessage(messageID)
-                })
-            }
             editing.append(UIAction(title: "Edit Reply", image: UIImage(systemName: "pencil"), attributes: generating ? .disabled : []) { [weak self] _ in
                 self?.presentation.editingAssistantMessageID = messageID
             })
@@ -475,5 +481,51 @@ struct TranscriptView: UIViewControllerRepresentable {
     func updateUIViewController(_ viewController: TranscriptViewController, context: Context) {
         _ = settingsStore.revision
         viewController.settingsChanged()
+    }
+}
+
+// MARK: - Attachments
+
+extension TranscriptViewController {
+    /// Text opens in the viewer sheet; images and PDFs open in Quick Look.
+    func openAttachment(messageID: UUID, attachmentID: UUID) {
+        guard let attachment = attachment(messageID: messageID, attachmentID: attachmentID) else { return }
+        if AttachmentLoader.isEditableText(attachment) {
+            presentation.viewingAttachment = SentAttachment(messageID: messageID, attachment: attachment)
+        } else {
+            do {
+                presentation.quickLookURL = try AttachmentLoader.temporaryFile(for: attachment)
+            } catch {
+                workspace.app.showError("Couldn't open “\(attachment.name)”: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Long-press menu for an attachment tile.
+    func attachmentMenu(messageID: UUID, attachmentID: UUID) -> [UIMenuElement] {
+        guard let attachment = attachment(messageID: messageID, attachmentID: attachmentID) else { return [] }
+        let editable = AttachmentLoader.isEditableText(attachment)
+        var actions: [UIMenuElement] = [
+            UIAction(title: editable ? "View and Edit" : "Open", image: UIImage(systemName: editable ? "pencil" : "eye")) { [weak self] _ in
+                self?.openAttachment(messageID: messageID, attachmentID: attachmentID)
+            },
+        ]
+        if let text = attachment.text, !text.isEmpty {
+            actions.append(UIAction(title: "Copy Text", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = text
+                Haptics.success()
+            })
+        }
+        if attachment.kind == .image, let data = attachment.data, let image = UIImage(data: data) {
+            actions.append(UIAction(title: "Copy Image", image: UIImage(systemName: "photo.on.rectangle")) { _ in
+                UIPasteboard.general.image = image
+                Haptics.success()
+            })
+        }
+        return actions
+    }
+
+    private func attachment(messageID: UUID, attachmentID: UUID) -> Attachment? {
+        controller.message(messageID)?.attachments.first { $0.id == attachmentID }
     }
 }

@@ -103,8 +103,8 @@ extension Array where Element == StreamEvent {
 }
 
 /// Feeds text to a splitter in pieces of `size` characters and joins the result.
-func split(_ text: String, format: ReasoningFormat, size: Int, thinkingDisabled: Bool = false) -> (content: String, reasoning: String, reclassified: Bool) {
-    var splitter = ReasoningSplitter(format: format, thinkingDisabled: thinkingDisabled)
+func split(_ text: String, startsOpenWith tags: (open: String, close: String)? = nil, size: Int) -> (content: String, reasoning: String, reclassified: Bool) {
+    var splitter = ReasoningSplitter(startsOpenWith: tags)
     var outputs: [ReasoningSplitter.Output] = []
     let characters = Array(text)
     var index = 0

@@ -83,7 +83,7 @@ struct ModelsListView: View {
                 ContentUnavailableView {
                     Label("No Servers", systemImage: "server.rack")
                 } description: {
-                    Text("Add the server that runs your models: llama.cpp, Ollama, LM Studio, vLLM, a cloud API, or any OpenAI-compatible server.")
+                    Text("Add the server that runs your models: any OpenAI-compatible server on your network, OpenAI, or Anthropic.")
                 } actions: {
                     Button("Add Server") { navigator.sheet = .addServer }
                         .buttonStyle(.borderedProminent)
@@ -156,19 +156,9 @@ private struct WorkspaceRow: View {
                     Text("Not on server")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if let loadState = remote?.loadState, loadState != .loaded, state.capabilities.isRouter {
-                    Text(loadState.rawValue.capitalized)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 4)
-            if remote?.loadState == .loaded, state.capabilities.isRouter {
-                Image(systemName: "bolt.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.green)
-                    .accessibilityLabel("Loaded")
-            }
         }
         .badge(app.conversationCounts[workspace.id] ?? 0)
         .accessibilityElement(children: .combine)
@@ -195,19 +185,16 @@ private struct ServerHeader: View {
                 StatusDot(status: status)
                 Text(connection.name)
                     .lineLimit(1)
-                Text("· \(connection.engine.displayName)")
-                    .lineLimit(1)
-                    .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 Image(systemName: "ellipsis.circle")
                     .foregroundStyle(.tint)
             }
         }
-        .accessibilityLabel("\(connection.name), \(connection.engine.displayName), \(status.label)")
+        .accessibilityLabel("\(connection.name), \(status.label)")
     }
 }
 
-/// Green / orange / red / gray server status dot.
+/// Green / red / gray server status dot.
 struct StatusDot: View {
     let status: ServerStatus
 
@@ -221,7 +208,6 @@ struct StatusDot: View {
     private var color: Color {
         switch status {
         case .online: .green
-        case .starting, .loadingModel: .orange
         case .offline: .red
         case .unknown: .gray
         }

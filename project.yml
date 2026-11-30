@@ -60,15 +60,37 @@ targets:
           SWIFT_OPTIMIZATION_LEVEL: -O
           SWIFT_COMPILATION_MODE: wholemodule
 
+  GUeeeChatUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: GUeeeChat
+    # The project-level xcconfig describes the app; the test bundle overrides what differs.
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        PRODUCT_NAME: GUeeeChatUITests
+        PRODUCT_BUNDLE_IDENTIFIER: $(inherited).UITests
+        CODE_SIGN_ENTITLEMENTS: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        TEST_TARGET_NAME: GUeeeChat
+
 schemes:
   GUeeeChat:
     build:
       targets:
         GUeeeChat: all
+        GUeeeChatUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
+      targets:
+        - GUeeeChatUITests
       gatherCoverageData: false
     profile:
       config: Release

@@ -1,28 +1,16 @@
 import Foundation
 
-/// Where an effective value came from. Shown as a badge in the inspector.
+/// Where an effective value came from. Shown as a badge in settings.
 public enum SettingSource: String, Codable, Sendable, Hashable, Comparable {
     case chat
     case workspace
     case connection
-    case profile
-    case server
 
     public var label: String {
         switch self {
         case .chat: "this chat"
-        case .workspace: "workspace"
-        case .connection: "connection"
-        case .profile: "profile"
-        case .server: "server"
-        }
-    }
-
-    /// Values set by the user ("you" in the inspector).
-    public var isUser: Bool {
-        switch self {
-        case .chat, .workspace, .connection: true
-        default: false
+        case .workspace: "this model"
+        case .connection: "server"
         }
     }
 
@@ -31,8 +19,6 @@ public enum SettingSource: String, Codable, Sendable, Hashable, Comparable {
         case .chat: 0
         case .workspace: 1
         case .connection: 2
-        case .profile: 3
-        case .server: 4
         }
     }
 
@@ -42,58 +28,55 @@ public enum SettingSource: String, Codable, Sendable, Hashable, Comparable {
 public struct ResolvedValue: Sendable, Hashable {
     public var value: SamplingValue
     public var source: SettingSource
-    /// The server's own default, when it reported one and it differs from `value`.
-    public var serverValue: SamplingValue?
-    /// Whether the value is included in requests. Server-sourced values are not sent (the server applies them itself).
-    public var isSent: Bool { source != .server }
 
-    public init(value: SamplingValue, source: SettingSource, serverValue: SamplingValue? = nil) {
+    public init(value: SamplingValue, source: SettingSource) {
         self.value = value
         self.source = source
-        self.serverValue = serverValue
-    }
-
-    /// The profile's value differs from what the server would use on its own.
-    public var disagreesWithServer: Bool {
-        guard let serverValue else { return false }
-        return serverValue != value
     }
 }
 
 /// Everything needed to build a request, with the source of each value.
 public struct EffectiveSettings: Sendable, Hashable {
+    /// Values set at some level. Anything missing isn't sent, and the server decides.
     public var sampling: [SamplingKey: ResolvedValue]
-    public var thinking: ThinkingLevel
+    /// The Thinking choice (see `ThinkingMenu`); `nil` sends nothing.
+    public var thinking: String?
     public var thinkingSource: SettingSource?
+    /// The model's analyzed chat template; `nil` = the standard levels.
+    public var thinkingTemplate: TemplateThinking?
     public var systemPrompt: String?
     public var systemPromptSource: SettingSource?
     public var extraBody: JSONValue?
-    public var profile: ModelProfile
 
     public init(
         sampling: [SamplingKey: ResolvedValue] = [:],
-        thinking: ThinkingLevel = .default,
+        thinking: String? = nil,
         thinkingSource: SettingSource? = nil,
+        thinkingTemplate: TemplateThinking? = nil,
         systemPrompt: String? = nil,
         systemPromptSource: SettingSource? = nil,
-        extraBody: JSONValue? = nil,
-        profile: ModelProfile = .generic
+        extraBody: JSONValue? = nil
     ) {
         self.sampling = sampling
         self.thinking = thinking
         self.thinkingSource = thinkingSource
+        self.thinkingTemplate = thinkingTemplate
         self.systemPrompt = systemPrompt
         self.systemPromptSource = systemPromptSource
         self.extraBody = extraBody
-        self.profile = profile
     }
 
     /// Values that go into the request.
     public var sentSampling: SamplingSettings {
-        SamplingSettings(sampling.filter { $0.value.isSent }.mapValues(\.value))
+        SamplingSettings(sampling.mapValues(\.value))
     }
 
     public subscript(key: SamplingKey) -> ResolvedValue? { sampling[key] }
+
+    public var thinkingMenu: ThinkingMenu { ThinkingMenu(template: thinkingTemplate) }
+
+    /// The reply starts inside the template's reasoning tag with the current choice.
+    public var reasoningStartsOpen: Bool { thinkingTemplate?.startsOpen(choice: thinking) ?? false }
 }
 
 public enum SettingsError: Error, LocalizedError, Equatable {
@@ -106,70 +89,52 @@ public enum SettingsError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Merges connection, workspace and chat settings with the model profile and server defaults.
+/// Merges server, model and chat settings: the most specific level that sets a value wins.
 public struct SettingsResolver: Sendable {
     public var connection: ServerConnection
     public var workspace: SettingsOverrides
     public var chat: SettingsOverrides
-    public var profile: ModelProfile
-    public var serverDefaults: SamplingSettings
+    public var thinkingTemplate: TemplateThinking?
 
     public init(
         connection: ServerConnection,
         workspace: SettingsOverrides = SettingsOverrides(),
         chat: SettingsOverrides = SettingsOverrides(),
-        profile: ModelProfile,
-        serverDefaults: SamplingSettings = SamplingSettings()
+        thinkingTemplate: TemplateThinking? = nil
     ) {
         self.connection = connection
         self.workspace = workspace
         self.chat = chat
-        self.profile = profile
-        self.serverDefaults = serverDefaults
+        self.thinkingTemplate = thinkingTemplate
     }
 
     public func resolve() throws -> EffectiveSettings {
-        var result = EffectiveSettings(profile: profile)
+        var result = EffectiveSettings(thinkingTemplate: thinkingTemplate)
 
-        // Thinking: chat → workspace → connection.
-        if let level = chat.thinking, level != .default {
-            result.thinking = level
-            result.thinkingSource = .chat
-        } else if let level = workspace.thinking, level != .default {
-            result.thinking = level
-            result.thinkingSource = .workspace
-        } else if connection.thinking.level != .default {
-            result.thinking = connection.thinking.level
-            result.thinkingSource = .connection
+        // Thinking: chat → model. Choices the model's menu doesn't have are ignored.
+        let menu = ThinkingMenu(template: thinkingTemplate)
+        for (source, choice) in [(SettingSource.chat, chat.thinking), (.workspace, workspace.thinking)] where menu.contains(choice) {
+            result.thinking = choice
+            result.thinkingSource = source
+            break
         }
 
-        // Sampling.
-        let profileValues = profile.sampling.settings(thinking: result.thinking)
-        let userLayers: [(SettingSource, SamplingSettings)] = [
+        // Sampling: chat → model → server.
+        let layers: [(SettingSource, SamplingSettings)] = [
             (.chat, chat.sampling),
             (.workspace, workspace.sampling),
             (.connection, connection.sampling),
         ]
-        let fallbackLayers: [(SettingSource, SamplingSettings)] =
-            connection.defaultsPolicy == .profileFirst
-            ? [(.profile, profileValues), (.server, serverDefaults)]
-            : [(.server, serverDefaults), (.profile, profileValues)]
-
         for key in SamplingKey.allCases {
-            let serverValue = serverDefaults[key]
-            for (source, layer) in userLayers + fallbackLayers {
+            for (source, layer) in layers {
                 if let value = layer[key] {
-                    result.sampling[key] = ResolvedValue(
-                        value: value,
-                        source: source,
-                        serverValue: source == .server ? nil : serverValue
-                    )
+                    result.sampling[key] = ResolvedValue(value: value, source: source)
                     break
                 }
             }
         }
 
-        // System prompt: chat → workspace → connection. An empty string at a level clears it.
+        // System prompt: chat → model → server. An empty string at a level clears it.
         for (source, prompt) in [(SettingSource.chat, chat.systemPrompt), (.workspace, workspace.systemPrompt), (.connection, connection.systemPrompt)] {
             if let prompt {
                 let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -179,7 +144,7 @@ public struct SettingsResolver: Sendable {
             }
         }
 
-        // Extra JSON: connection, then workspace, then chat merged on top.
+        // Extra JSON: server, then model, then chat merged on top.
         var extra: JSONValue?
         for (source, json) in [(SettingSource.connection, connection.extraBodyJSON), (.workspace, workspace.extraBodyJSON), (.chat, chat.extraBodyJSON)] {
             guard let json, !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
@@ -192,5 +157,35 @@ public struct SettingsResolver: Sendable {
         }
         result.extraBody = extra
         return result
+    }
+}
+
+extension EffectiveSettings {
+    /// What a request carries for thinking and sampling, as `name value` lines. Shown in settings.
+    public func sentFields(apiStyle: APIStyle) -> (thinking: [String], sampling: [String]) {
+        var thinkingFields: [String] = []
+        switch apiStyle {
+        case .openAIChat:
+            let fields = ThinkingRequest.openAI(choice: thinking, template: thinkingTemplate)
+            for (key, value) in fields.body.sorted(by: { $0.key < $1.key }) {
+                if case .object(let nested) = value {
+                    for (inner, innerValue) in nested.sorted(by: { $0.key < $1.key }) {
+                        thinkingFields.append("\(key).\(inner) \(innerValue.encodedString())")
+                    }
+                } else {
+                    thinkingFields.append("\(key) \(value.encodedString())")
+                }
+            }
+            if let suffix = fields.systemPromptSuffix { thinkingFields.append("system prompt + \(suffix)") }
+        case .anthropicMessages:
+            if let budget = ThinkingRequest.anthropicBudget(choice: thinking) {
+                thinkingFields.append("thinking.budget_tokens \(budget)")
+            }
+        }
+        let sent = sentSampling
+        let samplingFields = SamplingKey.displayOrder.compactMap { key -> String? in
+            sent[key].map { "\(key.rawValue) \($0.displayString)" }
+        }
+        return (thinkingFields, samplingFields)
     }
 }

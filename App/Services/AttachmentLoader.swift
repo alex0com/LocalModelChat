@@ -122,6 +122,27 @@ enum AttachmentLoader {
         Attachment(kind: .text, name: "Pasted text.txt", mimeType: "text/plain", text: text)
     }
 
+    /// Text that can be viewed and edited in place: pasted text, text files and MCP text (not PDFs or images).
+    static func isEditableText(_ attachment: Attachment) -> Bool {
+        attachment.data == nil && attachment.text != nil
+    }
+
+    /// Writes an attachment to a temporary file, for Quick Look.
+    static func temporaryFile(for attachment: Attachment) throws -> URL? {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let safeName = attachment.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let url = directory.appendingPathComponent("\(attachment.id.uuidString.prefix(8))-\(safeName)")
+        if let data = attachment.data {
+            try data.write(to: url, options: .atomic)
+        } else if let text = attachment.text {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } else {
+            return nil
+        }
+        return url
+    }
+
     static func thumbnail(for attachment: Attachment, maxSize: CGFloat = 160) -> UIImage? {
         guard attachment.kind == .image || attachment.mimeType.hasPrefix("image/"), let data = attachment.data,
               let source = CGImageSourceCreateWithData(data as CFData, nil)

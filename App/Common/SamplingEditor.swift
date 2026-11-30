@@ -49,7 +49,7 @@ struct SamplingRow: View {
     }
 }
 
-/// "profile", "server", "set here"…
+/// "this model", "server", "set here"…
 struct SourceBadge: View {
     let text: String
     var isUser = false
@@ -73,7 +73,6 @@ struct SamplingValueEditor: View {
 
     @State private var number: Double = 0
     @State private var text = ""
-    @State private var flag = false
     @State private var strings: [String] = []
     @State private var newString = ""
     @Environment(\.dismiss) private var dismiss
@@ -104,8 +103,6 @@ struct SamplingValueEditor: View {
                         Stepper("", value: Binding(get: { Int(number) }, set: { number = Double($0); text = String($0) }), in: range)
                             .labelsHidden()
                     }
-                case .bool:
-                    Toggle(key.label, isOn: $flag)
                 case .strings:
                     ForEach(strings.indices, id: \.self) { index in
                         Text(strings[index].debugDescription)
@@ -128,9 +125,6 @@ struct SamplingValueEditor: View {
                         Text("Without a value here, \(resolved.value.displayString) from the \(resolved.source.label) is used.")
                     } else if value == nil {
                         Text("Without a value, nothing is sent and the server decides.")
-                    }
-                    if let server = resolved?.serverValue, resolved?.disagreesWithServer == true {
-                        Text("The server's own default is \(server.displayString).")
                     }
                 }
             }
@@ -162,7 +156,7 @@ struct SamplingValueEditor: View {
         switch start {
         case .double(let v): number = v
         case .int(let v): number = Double(v)
-        case .bool(let v): flag = v
+        case .bool: break
         case .strings(let v): strings = v
         case nil:
             if case .double(let range, _) = key.kind { number = range.lowerBound }
@@ -188,8 +182,6 @@ struct SamplingValueEditor: View {
             onChange(.double(min(max(number, range.lowerBound), range.upperBound)))
         case .int(let range):
             onChange(.int(min(max(Int(number.rounded()), range.lowerBound), range.upperBound)))
-        case .bool:
-            onChange(.bool(flag))
         case .strings:
             onChange(strings.isEmpty ? nil : .strings(strings))
         }
@@ -200,26 +192,31 @@ struct SamplingValueEditor: View {
 /// Sampling, thinking, system prompt and extra JSON for one level (server, model or chat).
 struct SettingsLevelSections: View {
     let sampling: SamplingSettings
-    let thinking: ThinkingLevel?
+    let thinking: String?
     let systemPrompt: String?
     let extraJSON: String?
     let effective: EffectiveSettings?
-    let engine: EngineKind
+    /// The model's thinking choices; `nil` hides Thinking (server level: it depends on the model).
+    var thinkingMenu: ThinkingMenu?
     let onSampling: (SamplingKey, SamplingValue?) -> Void
-    let onThinking: (ThinkingLevel?) -> Void
+    var onThinking: (String?) -> Void = { _ in }
     let onSystemPrompt: (String?) -> Void
     let onExtraJSON: (String?) -> Void
 
     var body: some View {
-        Section {
-            Picker("Thinking", selection: Binding(get: { thinking }, set: { onThinking($0) })) {
-                Text(inheritedThinkingLabel).tag(ThinkingLevel?.none)
-                ForEach(ThinkingLevel.allCases) { level in
-                    Text(level.label).tag(ThinkingLevel?.some(level))
+        if let thinkingMenu, !thinkingMenu.isEmpty {
+            Section {
+                Picker("Thinking", selection: Binding(get: { thinkingMenu.contains(thinking) ? thinking : nil }, set: { onThinking($0) })) {
+                    Text(inheritedThinkingLabel(thinkingMenu)).tag(String?.none)
+                    ForEach(thinkingMenu.items) { item in
+                        Text(item.label).tag(String?.some(item.id))
+                    }
                 }
+            } footer: {
+                Text(thinkingMenu.template == nil
+                     ? "Sent as reasoning_effort, which many servers accept. Add the model's chat template to use its own switch."
+                     : "Options from the model's chat template.")
             }
-        } footer: {
-            Text("How much the model thinks before answering, on models that support it.")
         }
 
         Section {
@@ -234,18 +231,16 @@ struct SettingsLevelSections: View {
             }
         }
 
-        Section("Sampling") {
-            ForEach(SamplingKey.displayOrder.filter { !$0.isAdvanced && engine.capabilities.samplingKeys.contains($0) }) { key in
+        Section {
+            ForEach(SamplingKey.displayOrder.filter { !$0.isAdvanced }) { key in
                 SamplingRow(key: key, value: sampling[key], resolved: effective?[key]) { onSampling(key, $0) }
             }
             NavigationLink("Advanced Sampling") {
                 Form {
                     Section {
-                        ForEach(SamplingKey.displayOrder.filter { $0.isAdvanced && engine.capabilities.samplingKeys.contains($0) }) { key in
+                        ForEach(SamplingKey.displayOrder.filter(\.isAdvanced)) { key in
                             SamplingRow(key: key, value: sampling[key], resolved: effective?[key]) { onSampling(key, $0) }
                         }
-                    } footer: {
-                        Text("Only settings that \(engine.displayName) accepts are shown.")
                     }
                     Section {
                         NavigationLink {
@@ -259,12 +254,18 @@ struct SettingsLevelSections: View {
                 }
                 .navigationTitle("Advanced Sampling")
             }
+        } header: {
+            Text("Sampling")
+        } footer: {
+            Text("Values that aren't set aren't sent; the server uses its own defaults.")
         }
     }
 
-    private var inheritedThinkingLabel: String {
-        guard let effective, effective.thinkingSource != nil else { return "Default" }
-        return "Inherited (\(effective.thinking.label))"
+    private func inheritedThinkingLabel(_ menu: ThinkingMenu) -> String {
+        if let effective, effective.thinkingSource != nil, thinking == nil, let label = menu.label(for: effective.thinking) {
+            return "Inherited (\(label))"
+        }
+        return menu.defaultLabel.map { "Default (\($0))" } ?? "Default"
     }
 
     private var thinkingInheritedPrompt: String? {
@@ -318,10 +319,7 @@ struct ExtraJSONEditor: View {
     var body: some View {
         Form {
             Section {
-                TextEditor(text: $text)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                PlainTextEditor(text: $text)
                     .frame(minHeight: 200)
             } footer: {
                 if let error {

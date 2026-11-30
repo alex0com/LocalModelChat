@@ -1,0 +1,13 @@
+{#- A minimal template in the style of NVIDIA Nemotron Nano v2: /think or /no_think in the system prompt. -#}
+{%- set ns = namespace(enable_thinking=true) -%}
+{%- for message in messages -%}
+{%- if message['role'] == 'system' -%}
+{%- if '/no_think' in message['content'] -%}{%- set ns.enable_thinking = false -%}{%- elif '/think' in message['content'] -%}{%- set ns.enable_thinking = true -%}{%- endif -%}
+{{- '<SYSTEM>' + message['content'].replace('/think', '').replace('/no_think', '').strip() + '\n' }}
+{%- else -%}
+{{- '<' + message['role'] | upper + '>' + message['content'] + '\n' }}
+{%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+{{- '<ASSISTANT>' }}{{- '<think>\n' if ns.enable_thinking else '<think></think>' }}
+{%- endif -%}

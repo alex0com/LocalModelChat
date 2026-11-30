@@ -5,18 +5,18 @@ Standard library only. Behaves like llama.cpp, vLLM, mlx-vlm or a generic server
 (--engine), streams at a configurable speed (--tps), and picks a scenario from the last
 user message:
 
-  "think"        reasoning in a separate field (reasoning_content / reasoning)
+  "think"        reasoning in a separate field (reasoning_content / reasoning), skipped when the
+                 request turns thinking off (chat_template_kwargs.enable_thinking false,
+                 chat_template_kwargs.thinking false or reasoning_effort "none")
   "tags"         reasoning inline as <think>...</think>
   "harmony"      gpt-oss Harmony channels in content
   "tool"         a tool call, then a final answer once the tool result is sent back
   "error"        an error in the middle of the stream
-  "slow prompt"  llama.cpp prompt_progress events before the first token
   "long N"       N tokens of mixed markdown (tables, code, lists, math) for performance work
   anything else  a short markdown answer echoing the question
 
-Endpoints: GET /v1/models, /health, /props, /version, /tools; POST /v1/chat/completions,
-/v1/completions, /v1/messages (Anthropic), /tools, /apply-template,
-/v1/chat/completions/control.
+Endpoints: GET /v1/models; POST /v1/chat/completions, /v1/messages (Anthropic).
+The model list reports the context length and input types (`--vision`).
 
 Usage: python3 mock_server.py --port 8080 --engine llamacpp --tps 80
 """
@@ -150,33 +150,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/v1/models", "/models"):
             if not self.check_auth():
                 return
-            entry = {"id": ARGS.model, "object": "model", "owned_by": "mock", "created": 0}
-            if ARGS.engine == "vllm":
-                entry["max_model_len"] = 32768
-            if ARGS.engine == "mlxvlm":
-                entry["loaded"] = True
-            if ARGS.engine == "llamacpp" and path == "/models":
-                entry["status"] = {"value": "loaded"}
+            entry = {"id": ARGS.model, "object": "model", "owned_by": "mock", "created": 0, "max_model_len": 32768,
+                     "architecture": {"input_modalities": ["text", "image"] if ARGS.vision else ["text"]}}
             self.send_json(200, {"object": "list", "data": [entry]})
-        elif path == "/health" and ARGS.engine in ("llamacpp", "vllm", "mlxvlm"):
-            self.send_json(200, {"status": "ok"})
-        elif path == "/props" and ARGS.engine == "llamacpp":
-            self.send_json(200, {
-                "default_generation_settings": {"n_ctx": 32768, "params": {"temperature": 0.8, "top_k": 40, "top_p": 0.95, "min_p": 0.05, "repeat_penalty": 1.0}},
-                "total_slots": 1,
-                "model_path": f"/models/{ARGS.model}.gguf",
-                "role": "model",
-                "modalities": {"vision": ARGS.vision, "audio": False},
-                "chat_template": "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}",
-                "build_info": "mock",
-            })
-        elif path == "/version" and ARGS.engine == "vllm":
-            self.send_json(200, {"version": "0.0.0-mock"})
-        elif path == "/tools" and ARGS.engine == "llamacpp" and ARGS.server_tools:
-            self.send_json(200, [{
-                "display_name": "Read file", "tool": "read_file", "type": "builtin", "permissions": {"write": False}, "uses_cwd": True,
-                "definition": {"type": "function", "function": {"name": "read_file", "description": "Read a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
-            }])
         else:
             self.send_json(404, {"error": {"message": f"Not found: {path}"}})
 
@@ -188,17 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/v1/chat/completions":
             self.chat(body)
-        elif path == "/v1/completions":
-            self.completion(body)
         elif path == "/v1/messages":
             self.anthropic(body)
-        elif path == "/tools" and ARGS.engine == "llamacpp":
-            self.send_json(200, {"plain_text_response": f"contents of {body.get('params', {}).get('path', '?')}"})
-        elif path == "/apply-template" and ARGS.engine == "llamacpp":
-            prompt = "".join(f"<|im_start|>{m.get('role')}\n{m.get('content')}<|im_end|>\n" for m in body.get("messages", []))
-            self.send_json(200, {"prompt": prompt + "<|im_start|>assistant\n"})
-        elif path == "/v1/chat/completions/control":
-            self.send_json(200, {"success": True})
         else:
             self.send_json(404, {"error": {"message": f"Not found: {path}"}})
 
@@ -236,8 +203,10 @@ class Handler(BaseHTTPRequestHandler):
             arguments = {props[0]: "Asia/Tokyo"} if props else {}
             tool_call = {"id": "call_" + uuid.uuid4().hex[:8], "name": fn["name"], "arguments": json.dumps(arguments)}
         elif "think" in text:
-            reasoning = "The user wants a short answer. I will think briefly, then answer."
-            content = "After thinking: **OK**."
+            kwargs = body.get("chat_template_kwargs") or {}
+            thinking_off = kwargs.get("enable_thinking") is False or kwargs.get("thinking") is False or body.get("reasoning_effort") == "none"
+            reasoning = "" if thinking_off else "The user wants a short answer. I will think briefly, then answer."
+            content = "Without thinking: **OK**." if thinking_off else "After thinking: **OK**."
         elif "tags" in text:
             content = "<think>Reasoning inside tags.</think>\n\nAnswer after tags."
         elif "harmony" in text:
@@ -266,13 +235,6 @@ class Handler(BaseHTTPRequestHandler):
 
         self.start_sse()
         try:
-            if ARGS.engine == "llamacpp" and body.get("return_progress"):
-                total = max(prompt_tokens, 1)
-                steps = 5 if "slow prompt" in text else 1
-                for step in range(1, steps + 1):
-                    if steps > 1:
-                        time.sleep(0.2)
-                    self.sse(self.chunk(cid, {}, None, {"prompt_progress": {"total": total, "cache": 0, "processed": total * step // steps, "time_ms": (time.time() - started) * 1000}}))
             self.sse(self.chunk(cid, {"role": "assistant", "content": None}))
             first_token = None
             count = 0
@@ -316,20 +278,6 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def completion(self, body):
-        prompt = body.get("prompt", "")
-        cid = "cmpl-" + uuid.uuid4().hex[:12]
-        content = "Completion for a prompt of %d characters." % len(prompt)
-        if not body.get("stream"):
-            self.send_json(200, {"id": cid, "object": "text_completion", "choices": [{"index": 0, "text": content, "finish_reason": "stop"}]})
-            return
-        self.start_sse()
-        for piece in tokenize(content):
-            self.pause()
-            self.sse({"id": cid, "object": "text_completion", "choices": [{"index": 0, "text": piece, "finish_reason": None}]})
-        self.sse({"id": cid, "object": "text_completion", "choices": [{"index": 0, "text": "", "finish_reason": "stop"}]})
-        self.sse("[DONE]")
-
     def anthropic(self, body):
         text = last_user_text(body.get("messages", [])).lower()
         mid = "msg_" + uuid.uuid4().hex[:12]
@@ -372,7 +320,6 @@ def main():
     parser.add_argument("--model", default="mock-qwen3-8b")
     parser.add_argument("--tps", type=float, default=200, help="tokens per second (0 = as fast as possible)")
     parser.add_argument("--vision", action="store_true", help="accept image input")
-    parser.add_argument("--server-tools", action="store_true", help="expose llama.cpp /tools")
     parser.add_argument("--api-key", default="", help="require this API key")
     parser.add_argument("--verbose", action="store_true")
     ARGS = parser.parse_args()

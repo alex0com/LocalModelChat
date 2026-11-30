@@ -82,7 +82,7 @@ public enum CurlRenderer {
         settings: EffectiveSettings,
         revealKey: Bool = false
     ) -> [CurlExample] {
-        let effectiveKey = apiKey ?? (connection.engine.requiresAPIKey ? "KEY" : nil)
+        let effectiveKey = apiKey ?? (connection.requiresAPIKey ? "KEY" : nil)
         let provider = ProviderFactory.make(connection: connection, apiKey: effectiveKey)
         var examples: [CurlExample] = []
         func add(_ id: String, _ title: String, _ request: URLRequest?, note: String? = nil) {
@@ -105,38 +105,23 @@ public enum CurlRenderer {
         add("chat", "Chat", try? provider.makeURLRequest(ChatRequest(model: model, messages: system, settings: settings, stream: false)))
         add("chat-stream", "Chat (streaming)", try? provider.makeURLRequest(ChatRequest(model: model, messages: system, settings: settings, stream: true)))
 
-        if !connection.engine.capabilities.thinkingMechanisms.isEmpty {
-            var on = settings
-            on.thinking = .medium
-            var off = settings
-            off.thinking = .off
-            add("thinking-on", "Thinking on", try? provider.makeURLRequest(ChatRequest(model: model, messages: hello, settings: on)))
-            add("thinking-off", "Thinking off", try? provider.makeURLRequest(ChatRequest(model: model, messages: hello, settings: off)))
+        // Thinking with the model's first and last menu choices, e.g. Off and On.
+        let menu = settings.thinkingMenu
+        if let first = menu.items.first, let last = menu.items.last, first != last {
+            for item in [first, last] {
+                var choice = settings
+                choice.thinking = item.id
+                add("thinking-\(item.id)", "Thinking: \(item.label)", try? provider.makeURLRequest(ChatRequest(model: model, messages: hello, settings: choice)))
+            }
         }
 
         let imageMessage = ChatMessage(role: .user, content: [.text("What color is this image?"), .image(data: tinyPNG, mimeType: "image/png")])
         add("image", "Chat with an image", try? provider.makeURLRequest(ChatRequest(model: model, messages: [imageMessage], settings: settings)),
-            note: "Needs a vision model (llama.cpp: start with --mmproj).")
+            note: "Needs a model that takes images.")
 
         let toolMessage = ChatMessage.text(.user, "What time is it in Tokyo?")
         add("tools", "Chat with tools", try? provider.makeURLRequest(ChatRequest(model: model, messages: [toolMessage], settings: settings, tools: [exampleTool])),
-            note: connection.engine == .llamaCpp ? "llama-server needs --jinja for tool calls." : nil)
-
-        switch connection.engine {
-        case .llamaCpp:
-            add("health", "Health", get(connection.rootURL("/health")))
-            add("props", "Server properties", get(connection.rootURL("/props")))
-            var template = get(connection.rootURL("/apply-template"))
-            template.httpMethod = "POST"
-            template.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            template.httpBody = try? JSONValue.object(["messages": .array(OpenAIRequestBuilder.messagesJSON(hello, supportsVision: false, engine: .llamaCpp))]).encoded()
-            add("apply-template", "Rendered prompt (apply-template)", template)
-            add("tools-list", "Server tools", get(connection.rootURL("/tools")), note: "Requires llama-server --tools or --mcp-servers-config.")
-        case .vllm, .mlxVLM:
-            add("health", "Health", get(connection.rootURL("/health")))
-        default:
-            break
-        }
+            note: "Needs a model and server that support tool calls.")
         return examples
     }
 }

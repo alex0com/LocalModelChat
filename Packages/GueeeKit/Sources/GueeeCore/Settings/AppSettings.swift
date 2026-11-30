@@ -98,7 +98,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var pasteLongTextToFileLength: Int
     public var maxImageMegapixels: Double
     public var pdfAsImages: Bool
-    public var enableContinue: Bool
     public var renderMath: Bool
     public var confirmDelete: Bool
     public var keepDeletedDays: Int
@@ -110,8 +109,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var toolLogRetentionDays: Int
 
     // Connections
-    /// Offer to look for servers on the local network when adding a server.
-    public var localDiscoveryEnabled: Bool
 
     // Feedback
     public var haptics: Bool
@@ -119,7 +116,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
     // Advanced
     public var showRawOutputToggle: Bool
     public var disableReasoningParsing: Bool
-    public var excludeReasoningFromContext: Bool
 
     public init() {
         fonts = Dictionary(uniqueKeysWithValues: TextRole.allCases.map { ($0, $0.defaultFont) })
@@ -143,7 +139,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
         pasteLongTextToFileLength = 2500
         maxImageMegapixels = 4
         pdfAsImages = false
-        enableContinue = true
         renderMath = true
         confirmDelete = false
         keepDeletedDays = 30
@@ -151,11 +146,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
         mcpRequestTimeoutSeconds = 300
         mcpHandshakeTimeoutSeconds = 10
         toolLogRetentionDays = 30
-        localDiscoveryEnabled = true
         haptics = true
         showRawOutputToggle = false
         disableReasoningParsing = false
-        excludeReasoningFromContext = true
     }
 
     public func font(for role: TextRole) -> FontSpec {
@@ -195,7 +188,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
         pasteLongTextToFileLength = value(.pasteLongTextToFileLength, pasteLongTextToFileLength)
         maxImageMegapixels = value(.maxImageMegapixels, maxImageMegapixels)
         pdfAsImages = value(.pdfAsImages, pdfAsImages)
-        enableContinue = value(.enableContinue, enableContinue)
         renderMath = value(.renderMath, renderMath)
         confirmDelete = value(.confirmDelete, confirmDelete)
         keepDeletedDays = value(.keepDeletedDays, keepDeletedDays)
@@ -203,11 +195,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
         mcpRequestTimeoutSeconds = value(.mcpRequestTimeoutSeconds, mcpRequestTimeoutSeconds)
         mcpHandshakeTimeoutSeconds = value(.mcpHandshakeTimeoutSeconds, mcpHandshakeTimeoutSeconds)
         toolLogRetentionDays = value(.toolLogRetentionDays, toolLogRetentionDays)
-        localDiscoveryEnabled = value(.localDiscoveryEnabled, localDiscoveryEnabled)
         haptics = value(.haptics, haptics)
         showRawOutputToggle = value(.showRawOutputToggle, showRawOutputToggle)
         disableReasoningParsing = value(.disableReasoningParsing, disableReasoningParsing)
-        excludeReasoningFromContext = value(.excludeReasoningFromContext, excludeReasoningFromContext)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -233,7 +223,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
         try container.encode(pasteLongTextToFileLength, forKey: .pasteLongTextToFileLength)
         try container.encode(maxImageMegapixels, forKey: .maxImageMegapixels)
         try container.encode(pdfAsImages, forKey: .pdfAsImages)
-        try container.encode(enableContinue, forKey: .enableContinue)
         try container.encode(renderMath, forKey: .renderMath)
         try container.encode(confirmDelete, forKey: .confirmDelete)
         try container.encode(keepDeletedDays, forKey: .keepDeletedDays)
@@ -241,21 +230,19 @@ public struct AppSettings: Codable, Sendable, Hashable {
         try container.encode(mcpRequestTimeoutSeconds, forKey: .mcpRequestTimeoutSeconds)
         try container.encode(mcpHandshakeTimeoutSeconds, forKey: .mcpHandshakeTimeoutSeconds)
         try container.encode(toolLogRetentionDays, forKey: .toolLogRetentionDays)
-        try container.encode(localDiscoveryEnabled, forKey: .localDiscoveryEnabled)
         try container.encode(haptics, forKey: .haptics)
         try container.encode(showRawOutputToggle, forKey: .showRawOutputToggle)
         try container.encode(disableReasoningParsing, forKey: .disableReasoningParsing)
-        try container.encode(excludeReasoningFromContext, forKey: .excludeReasoningFromContext)
     }
 
     private enum CodingKeys: String, CodingKey {
         case fonts, textScale, lineSpacing, maxMessageWidth, colorScheme, codeThemeLight, codeThemeDark
         case sendKey, thinkingDisplay, renderThinkingAsMarkdown, renderUserMessagesAsMarkdown, showMessageStats
         case showAgenticTurnStats, alwaysExpandToolCalls, fullHeightCodeBlocks, disableAutoScroll, titleMode
-        case titlePrompt, pasteLongTextToFileLength, maxImageMegapixels, pdfAsImages, enableContinue, renderMath
+        case titlePrompt, pasteLongTextToFileLength, maxImageMegapixels, pdfAsImages, renderMath
         case confirmDelete, keepDeletedDays, maxAgenticTurns, mcpRequestTimeoutSeconds, mcpHandshakeTimeoutSeconds
-        case toolLogRetentionDays, localDiscoveryEnabled, haptics
-        case showRawOutputToggle, disableReasoningParsing, excludeReasoningFromContext
+        case toolLogRetentionDays, haptics
+        case showRawOutputToggle, disableReasoningParsing
     }
 }
 

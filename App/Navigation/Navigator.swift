@@ -54,6 +54,8 @@ final class Navigator {
     var compactColumn: NavigationSplitViewColumn = .sidebar
     var isInspectorPresented = false
     var sheet: Sheet?
+    /// Navigation to run once the current sheet is gone (see `dismissSheet(then:)`).
+    @ObservationIgnored private var afterSheet: (() -> Void)?
     var isSearchPresented = false
     /// iPhone, or a narrow iPad window: the split view is a push stack.
     var isCompact = false
@@ -76,6 +78,21 @@ final class Navigator {
     var chatController: ChatController? {
         guard let conversationID else { return nil }
         return workspaceModel?.controller(for: conversationID)
+    }
+
+    /// Closes the sheet and navigates when it's gone. Pushing a chat while a sheet is still
+    /// dismissing leaves the iPhone stack with a second copy of the chat that has no title.
+    func dismissSheet(then action: @escaping () -> Void) {
+        guard sheet != nil else { return action() }
+        afterSheet = action
+        sheet = nil
+    }
+
+    /// Called from the sheet's `onDismiss`.
+    func sheetDidDismiss() {
+        let action = afterSheet
+        afterSheet = nil
+        action?()
     }
 
     /// Opens a model's workspace (creating it if needed) and a chat in it.

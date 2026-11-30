@@ -14,8 +14,6 @@ enum TranscriptRowViews {
             switch row.kind {
             case .assistantHeader(let header):
                 AssistantHeaderRow(header: header)
-            case .promptProgress(let progress):
-                PromptProgressRow(progress: progress)
             case .notice(let notice):
                 NoticeRow(notice: notice, messageID: row.messageID, host: host)
             case .footer(let footer):
@@ -56,30 +54,6 @@ private struct AssistantHeaderRow: View {
     }
 }
 
-private struct PromptProgressRow: View {
-    let progress: PromptProgress
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ProgressView(value: Double(progress.processed), total: Double(max(progress.total, 1)))
-            Text(label)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var label: String {
-        var text = "Reading prompt \(MetricsFormatter.compactTokens(progress.processed)) / \(MetricsFormatter.compactTokens(progress.total))"
-        if progress.cached > 0 { text += " (\(MetricsFormatter.compactTokens(progress.cached)) cached)" }
-        if progress.elapsedMs > 500, progress.processed > progress.cached {
-            let speed = Double(progress.processed - progress.cached) / (progress.elapsedMs / 1000)
-            text += " · \(MetricsFormatter.speed(speed))"
-        }
-        return text
-    }
-}
-
 private struct NoticeRow: View {
     let notice: NoticeContent
     let messageID: UUID
@@ -96,9 +70,6 @@ private struct NoticeRow: View {
             if notice.style != .info, isLast {
                 HStack(spacing: 10) {
                     Button("Retry", systemImage: "arrow.clockwise") { host.controller.retry() }
-                    if notice.style == .stopped, host.controller.transcript.options.enableContinue {
-                        Button("Continue", systemImage: "text.append") { host.controller.continueMessage(messageID) }
-                    }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -158,10 +129,6 @@ private struct FooterRow: View {
                     .foregroundStyle(copied ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                     iconButton("arrow.clockwise", label: "Regenerate") { host.controller.regenerate(messageID) }
                         .disabled(host.controller.isGenerating)
-                    if footer.canContinue, host.controller.path.last?.id == messageID {
-                        iconButton("text.append", label: "Continue") { host.controller.continueMessage(messageID) }
-                            .disabled(host.controller.isGenerating)
-                    }
                     iconButton("square.and.arrow.up", label: "Share") {
                         host.presentation.shareText = host.controller.copyText(of: messageID, includeReasoning: false)
                     }
@@ -346,9 +313,7 @@ private struct PermissionButtons: View {
         let request = workspace.pendingPermissions[callID]
         VStack(alignment: .leading, spacing: 8) {
             if let request {
-                Text(request.tool.sourceKind == .serverTools
-                     ? "Run \(request.tool.name) on the server's machine?"
-                     : "Allow \(request.tool.sourceName) to run \(request.tool.name)?")
+                Text("Allow \(request.tool.sourceName) to run \(request.tool.name)?")
                     .font(.subheadline)
             }
             ViewThatFits(in: .horizontal) {

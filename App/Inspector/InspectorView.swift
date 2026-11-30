@@ -40,12 +40,14 @@ struct InspectorView: View {
                     systemPrompt: overrides.systemPrompt,
                     extraJSON: overrides.extraBodyJSON,
                     effective: effective,
-                    engine: workspace.connection.engine,
+                    thinkingMenu: workspace.thinkingMenu,
                     onSampling: { key, value in update { $0.sampling[key] = value } },
-                    onThinking: { level in update { $0.thinking = level } },
+                    onThinking: { choice in update { $0.thinking = choice } },
                     onSystemPrompt: { text in update { $0.systemPrompt = text } },
                     onExtraJSON: { text in update { $0.extraBodyJSON = text } }
                 )
+
+                sentSection
 
                 toolsSection
                 contextSection
@@ -60,15 +62,7 @@ struct InspectorView: View {
                     }
                 }
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if sizeClass == .compact {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { navigator.isInspectorPresented = false }
-                    }
-                }
-            }
+            .modifier(SheetTitle(isSheet: sizeClass == .compact) { navigator.isInspectorPresented = false })
         }
     }
 
@@ -119,10 +113,14 @@ struct InspectorView: View {
                     Badge(text: MetricsFormatter.compactTokens(context), symbol: "text.alignleft")
                 }
             }
-            if workspace.capabilities.isRouter, workspace.modelLoadState != .loaded {
-                Button("Load Model on Server", systemImage: "bolt") { workspace.loadModel() }
+            NavigationLink {
+                ChatTemplateView(workspace: workspace)
+            } label: {
+                LabeledContent("Chat Template") {
+                    Text(workspace.workspace.thinkingTemplate?.summary ?? "Not set")
+                        .lineLimit(1)
+                }
             }
-            LabeledContent("Profile", value: workspace.profile.displayName)
             NavigationLink("Server Settings") {
                 ServerEditorView(connectionID: workspace.connection.id)
             }
@@ -130,6 +128,26 @@ struct InspectorView: View {
                 Task { await workspace.refreshStatus() }
             }
         }
+    }
+
+    // MARK: What the request carries
+
+    /// The thinking and sampling fields the next request sends, by their wire names.
+    private var sentSection: some View {
+        Section {
+            Text(sentSummary)
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+        } header: {
+            Text("Next Request Sends")
+        }
+    }
+
+    private var sentSummary: String {
+        guard let effective else { return "" }
+        let fields = effective.sentFields(apiStyle: workspace.connection.apiStyle)
+        let all = fields.thinking + fields.sampling
+        return all.isEmpty ? "No thinking or sampling fields: the server's defaults apply." : all.joined(separator: "\n")
     }
 
     // MARK: Tools
@@ -157,14 +175,9 @@ struct InspectorView: View {
     private var toolsSection: some View {
         Section {
             if !workspace.supportsTools {
-                Text("This model's profile says it doesn't call tools. Change it in the server's settings if it does.")
+                Text("Tools are turned off for this server. Turn them on in the server's settings if the model calls tools.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            }
-            if workspace.capabilities.serverToolsAvailable {
-                Toggle(isOn: Binding(get: { selection.serverToolsEnabled }, set: { value in updateTools { $0.serverToolsEnabled = value } })) {
-                    Label("Server Tools", systemImage: "server.rack")
-                }
             }
             ForEach(app.mcpServers.filter(\.isEnabled)) { server in
                 Toggle(isOn: Binding(
@@ -214,7 +227,7 @@ struct InspectorView: View {
                     .navigationTitle("Permissions")
                 }
             }
-            if app.mcpServers.isEmpty && !workspace.capabilities.serverToolsAvailable {
+            if app.mcpServers.isEmpty {
                 Text("Add MCP servers in Settings → Tools & MCP.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -248,6 +261,28 @@ struct InspectorView: View {
             if averages.tokens > 0 {
                 LabeledContent("Generated", value: "\(MetricsFormatter.tokens(averages.tokens)) tokens")
             }
+        }
+    }
+}
+
+/// Title and Done for the iPhone sheet. The iPad column has no bar of its own: a title set
+/// there would replace the chat's.
+private struct SheetTitle: ViewModifier {
+    let isSheet: Bool
+    let done: () -> Void
+
+    func body(content: Content) -> some View {
+        if isSheet {
+            content
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: done)
+                    }
+                }
+        } else {
+            content
         }
     }
 }

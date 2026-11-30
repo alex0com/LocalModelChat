@@ -3,8 +3,6 @@ import Foundation
 public enum ToolSourceKind: String, Codable, Sendable, Hashable {
     /// A tool from an MCP server.
     case mcp
-    /// llama.cpp server tools (`GET/POST /tools`).
-    case serverTools
 }
 
 /// A tool offered to the model through the OpenAI `tools` parameter.
@@ -18,7 +16,7 @@ public struct ToolDefinition: Codable, Sendable, Hashable, Identifiable {
     /// JSON schema of the arguments.
     public var parameters: JSONValue
     public var sourceKind: ToolSourceKind
-    /// MCP server ID (UUID string) or `llama-server`.
+    /// MCP server ID (UUID string).
     public var sourceID: String
     /// Display name of the source, e.g. "filesystem".
     public var sourceName: String
@@ -60,7 +58,6 @@ public struct ToolDefinition: Codable, Sendable, Hashable, Identifiable {
     public var sourceLabel: String {
         switch sourceKind {
         case .mcp: "\(sourceName) (MCP)"
-        case .serverTools: "\(sourceName) (server)"
         }
     }
 

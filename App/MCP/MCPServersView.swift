@@ -24,7 +24,7 @@ struct MCPServersView: View {
                     }
                 }
             } footer: {
-                Text("Turn on servers for a model in its settings (ⓘ in a chat). Servers that run as local programs (stdio) can't run on iPhone or iPad; use their HTTP version, an HTTP bridge, or llama-server's --mcp-servers-config.")
+                Text("Turn on servers for a model in its settings (ⓘ in a chat). Servers that run as local programs (stdio) can't run on iPhone or iPad; use their HTTP version or an HTTP bridge.")
             }
         }
         .navigationTitle("MCP Servers")

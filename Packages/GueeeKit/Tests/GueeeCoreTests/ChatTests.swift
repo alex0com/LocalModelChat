@@ -151,7 +151,7 @@ struct TitleTests {
 struct DatabaseTests {
     @Test func conversationsMessagesAttachmentsAndSearch() async throws {
         let database = try AppDatabase.inMemory()
-        let connection = ServerConnection.preset(.llamaCpp)
+        let connection = ServerConnection.openAICompatible(baseURL: URL(string: "http://192.168.1.20:8080")!)
         try await database.save(connection)
         let workspace = try await database.openWorkspace(connectionID: connection.id, modelID: "qwen3-8b")
         var conversation = Conversation(workspaceID: workspace.id, title: "Kyoto plans")
@@ -290,7 +290,7 @@ struct ChatEngineTests {
             workspaceID: workspace,
             conversation: conversation,
             messages: [user],
-            connection: .preset(.llamaCpp),
+            connection: .openAICompatible(baseURL: URL(string: "http://192.168.1.20:8080")!),
             apiKey: nil,
             modelID: "stub",
             settings: EffectiveSettings(),
@@ -392,7 +392,7 @@ struct ChatEngineTests {
 struct WorkspaceRuleTests {
     @Test func openingTheSameModelTwiceReturnsOneWorkspace() async throws {
         let database = try AppDatabase.inMemory()
-        let connection = ServerConnection.preset(.llamaCpp)
+        let connection = ServerConnection.openAICompatible(baseURL: URL(string: "http://192.168.1.20:8080")!)
         try await database.save(connection)
         async let first = database.openWorkspace(connectionID: connection.id, modelID: "qwen3-32b")
         async let second = database.openWorkspace(connectionID: connection.id, modelID: "qwen3-32b")
@@ -403,7 +403,7 @@ struct WorkspaceRuleTests {
         #expect(other.sortIndex == 1)
         #expect(try await database.workspaces().count == 2)
 
-        let otherServer = ServerConnection.preset(.vllm)
+        let otherServer = ServerConnection.openAICompatible(baseURL: URL(string: "http://192.168.1.21:8000")!)
         try await database.save(otherServer)
         let sameModelElsewhere = try await database.openWorkspace(connectionID: otherServer.id, modelID: "qwen3-32b")
         #expect(sameModelElsewhere.id != a.id)
@@ -455,7 +455,7 @@ struct WorkspaceRuleTests {
 
     @Test func deletingAConnectionDeletesItsWorkspacesAndChats() async throws {
         let database = try AppDatabase.inMemory()
-        let connection = ServerConnection.preset(.ollama)
+        let connection = ServerConnection.openAICompatible(baseURL: URL(string: "http://192.168.1.22:11434")!)
         try await database.save(connection)
         let workspace = try await database.openWorkspace(connectionID: connection.id, modelID: "llama3")
         let conversation = Conversation(workspaceID: workspace.id)
@@ -483,44 +483,5 @@ struct WorkspaceRuleTests {
         #expect(copy.messages.allSatisfy { $0.conversationID == copy.conversation.id })
         #expect(copy.messages[1].state == .stopped)
         #expect(copy.conversation.currentLeafID == copy.messages[1].id)
-    }
-}
-
-// MARK: - Network discovery
-
-@Suite("Network discovery")
-struct NetworkDiscoveryTests {
-    @Test func subnetHosts() {
-        let hosts = NetworkDiscovery.hosts(around: "192.168.1.20")
-        #expect(hosts.count == 253)
-        #expect(hosts.first == "192.168.1.1")
-        #expect(hosts.last == "192.168.1.254")
-        #expect(!hosts.contains("192.168.1.20"))
-        // Wider subnets are narrowed to the /24 around the device.
-        #expect(NetworkDiscovery.hosts(around: "10.0.5.7", prefixLength: 16).count == 253)
-        #expect(NetworkDiscovery.hosts(around: "10.0.5.7", prefixLength: 28) == (1...14).map { "10.0.5.\($0)" }.filter { $0 != "10.0.5.7" })
-        #expect(NetworkDiscovery.hosts(around: "not an ip").isEmpty)
-    }
-
-    @Test func ipv4() {
-        #expect(IPv4("192.168.1.20")?.isPrivate == true)
-        #expect(IPv4("100.101.1.2")?.isPrivate == true)
-        #expect(IPv4("8.8.8.8")?.isPrivate == false)
-        #expect(IPv4("256.1.1.1") == nil)
-        #expect(IPv4(value: 0xC0A80114).description == "192.168.1.20")
-    }
-
-    @Test func scanReportsOnlyOpenPorts() async {
-        var found: [DiscoveredServer] = []
-        var lastProgress: (Int, Int)?
-        for await event in NetworkDiscovery.scan(hosts: ["10.0.0.1", "10.0.0.2"], ports: [1, 2], isOpen: { _, _ in false }) {
-            switch event {
-            case .found(let server): found.append(server)
-            case .progress(let done, let total): lastProgress = (done, total)
-            }
-        }
-        #expect(found.isEmpty)
-        #expect(lastProgress?.0 == 4)
-        #expect(lastProgress?.1 == 4)
     }
 }

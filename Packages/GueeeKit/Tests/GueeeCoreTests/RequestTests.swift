@@ -2,121 +2,115 @@ import Foundation
 import Testing
 @testable import GueeeCore
 
-/// Profiles no longer bundled, kept here as fixtures for the thinking translator and resolver tests.
-private let legacyProfiles: [ModelProfile] = [
-    ModelProfile(
-        id: "qwen3", displayName: "Qwen3", match: ["qwen3", "qwen-3"],
-        reasoning: .tags(open: "<think>", close: "</think>", mayStartInside: false),
-        thinkingControl: ThinkingControl(chatTemplateKwarg: "enable_thinking", softSwitch: ["/think", "/no_think"]),
-        sampling: ProfileSampling(
-            thinking: SamplingSettings([.temperature: .double(0.6), .topP: .double(0.95), .topK: .int(20), .minP: .double(0.0)]),
-            nonThinking: SamplingSettings([.temperature: .double(0.7), .topP: .double(0.8), .topK: .int(20), .minP: .double(0.0)])
-        ),
-        tools: true
-    ),
-    ModelProfile(
-        id: "gpt-oss", displayName: "gpt-oss", match: ["gpt-oss"],
-        reasoning: .harmony,
-        thinkingControl: ThinkingControl(reasoningEffort: true, alwaysThinks: true),
-        sampling: ProfileSampling(standard: SamplingSettings([.temperature: .double(1.0), .topP: .double(1.0)])),
-        tools: true
-    ),
-]
+let server = ServerConnection.openAICompatible(baseURL: URL(string: "http://192.168.1.20:8000")!)
 
-/// The bundled profiles followed by the legacy fixtures, so bundled patterns still win.
-private let registry = ProfileRegistry(builtIn: ProfileRegistry.loadBundledProfiles() + legacyProfiles)
-private let bundled = ProfileRegistry.bundled()
-
-private func settings(_ values: [SamplingKey: SamplingValue] = [:], thinking: ThinkingLevel = .default, profile: String? = nil, extra: JSONValue? = nil) -> EffectiveSettings {
-    var settings = EffectiveSettings(profile: profile.flatMap(registry.profile(id:)) ?? .generic)
-    for (key, value) in values { settings.sampling[key] = ResolvedValue(value: value, source: .connection) }
-    settings.thinking = thinking
-    settings.extraBody = extra
-    return settings
+func settings(_ sampling: [SamplingKey: SamplingValue] = [:], thinking: String? = nil, template: TemplateThinking? = nil, extra: JSONValue? = nil) -> EffectiveSettings {
+    var result = EffectiveSettings(thinking: thinking, thinkingTemplate: template)
+    for (key, value) in sampling { result.sampling[key] = ResolvedValue(value: value, source: .chat) }
+    result.extraBody = extra
+    return result
 }
 
-private func body(_ engine: EngineKind, _ settings: EffectiveSettings, messages: [ChatMessage] = [.text(.user, "hi")], tools: [ToolDefinition] = [], continueFinal: Bool = false) throws -> JSONValue {
-    let connection = ServerConnection.preset(engine)
-    return try OpenAIRequestBuilder(connection: connection, apiKey: nil)
-        .body(for: ChatRequest(model: "m", messages: messages, settings: settings, tools: tools, continueFinalMessage: continueFinal))
+func body(
+    _ settings: EffectiveSettings,
+    on connection: ServerConnection = server,
+    messages: [ChatMessage] = [.text(.user, "Hi")],
+    tools: [ToolDefinition] = []
+) throws -> JSONValue {
+    try OpenAIRequestBuilder(connection: connection, apiKey: nil)
+        .body(for: ChatRequest(model: "m", messages: messages, settings: settings, tools: tools))
 }
+
+/// Qwen3-style switch: `enable_thinking`, on by default.
+let enableThinking = TemplateThinking(
+    mechanism: .variable("enable_thinking"),
+    options: [.init(label: "Off", value: .bool(false)), .init(label: "On", value: .bool(true))],
+    defaultLabel: "On"
+)
+
+/// gpt-oss-style levels: `reasoning_effort`, also sent at the top level.
+let reasoningEffort = TemplateThinking(
+    mechanism: .variable("reasoning_effort"),
+    options: ["low", "medium", "high"].map { .init(label: $0.capitalized, value: .string($0)) },
+    defaultLabel: "Medium",
+    sendTopLevel: true
+)
 
 @Suite("OpenAI request builder")
 struct OpenAIRequestBuilderTests {
-    @Test func repeatPenaltyWireNamePerEngine() throws {
-        let values: [SamplingKey: SamplingValue] = [.repeatPenalty: .double(1.1), .topK: .int(20), .minP: .double(0.05)]
-        let llama = try body(.llamaCpp, settings(values))
-        #expect(llama["repeat_penalty"] == .double(1.1))
-        let vllm = try body(.vllm, settings(values))
-        #expect(vllm["repetition_penalty"] == .double(1.1))
-        #expect(vllm["repeat_penalty"] == nil)
-        let openai = try body(.openAI, settings(values))
-        #expect(openai["top_k"] == nil)
-        #expect(openai["min_p"] == nil)
+    @Test func samplingUsesStandardNames() throws {
+        let result = try body(settings([.temperature: .double(0.6), .topK: .int(20), .repetitionPenalty: .double(1.05), .maxTokens: .int(512)]))
+        #expect(result["temperature"] == .double(0.6))
+        #expect(result["top_k"] == .int(20))
+        #expect(result["repetition_penalty"] == .double(1.05))
+        #expect(result["max_tokens"] == .int(512))
+        #expect(result["stream_options"]?["include_usage"] == true)
     }
 
-    @Test func maxTokensHandling() throws {
-        #expect(try body(.llamaCpp, settings([.maxTokens: .int(-1)]))["max_tokens"] == .int(-1))
-        #expect(try body(.vllm, settings([.maxTokens: .int(-1)]))["max_tokens"] == nil)
-        #expect(try body(.openAI, settings([.maxTokens: .int(500)]))["max_completion_tokens"] == .int(500))
-        #expect(try body(.vllm, settings([.maxTokens: .double(256)]))["max_tokens"] == .int(256))
+    @Test func unsetValuesAreNotSent() throws {
+        let result = try body(settings())
+        for key in SamplingKey.allCases { #expect(result[key.rawValue] == nil) }
+        #expect(result["reasoning_effort"] == nil)
+        #expect(result["chat_template_kwargs"] == nil)
     }
 
-    @Test func llamaCppExtrasAndStreamOptions() throws {
-        let llama = try body(.llamaCpp, settings())
-        #expect(llama["return_progress"] == true)
-        #expect(llama["reasoning_format"] == "auto")
-        #expect(llama["reasoning_control"] == true)
-        #expect(llama["stream_options"]?["include_usage"] == true)
-        let mlxvlm = try body(.mlxVLM, settings())
-        #expect(mlxvlm["return_progress"] == nil)
-        #expect(mlxvlm["stream_options"] == nil)
+    @Test func openAIUsesMaxCompletionTokens() throws {
+        let result = try body(settings([.maxTokens: .int(100)]), on: .openAI())
+        #expect(result["max_completion_tokens"] == .int(100))
+        #expect(result["max_tokens"] == nil)
     }
 
-    @Test func thinkingForQwen3AcrossEngines() throws {
-        let off = settings(thinking: .off, profile: "qwen3")
-        #expect(try body(.llamaCpp, off)["chat_template_kwargs"]?["enable_thinking"] == false)
-        #expect(try body(.vllm, off)["chat_template_kwargs"]?["enable_thinking"] == false)
-        #expect(try body(.mlxVLM, off)["enable_thinking"] == false)
-
-        let medium = settings(thinking: .medium, profile: "qwen3")
-        let llama = try body(.llamaCpp, medium)
-        #expect(llama["chat_template_kwargs"]?["enable_thinking"] == true)
-        #expect(llama["thinking_budget_tokens"] == .int(2048))
-        #expect(try body(.vllm, medium)["thinking_budget_tokens"] == nil)
+    @Test func storedLlamaCppNamesStillLoad() throws {
+        let data = Data(#"{"repeat_penalty": 1.1, "typ_p": 0.9, "temperature": 0.7}"#.utf8)
+        let decoded = try JSONDecoder().decode(SamplingSettings.self, from: data)
+        #expect(decoded[.repetitionPenalty] == .double(1.1))
+        #expect(decoded[.temperature] == .double(0.7))
+        #expect(decoded.values.count == 2, "keys GUeeeChat no longer offers are dropped")
     }
 
-    @Test func softSwitchWhenNoKwargSupport() throws {
-        // LM Studio has no chat_template_kwargs; Qwen3 falls back to /no_think in the system prompt.
-        let result = try body(.lmStudio, settings(thinking: .off, profile: "qwen3"))
-        let messages = result["messages"]?.arrayValue ?? []
-        #expect(messages.first?["role"] == "system")
-        #expect(messages.first?["content"]?.stringValue?.contains("/no_think") == true)
+    @Test func standardLevelsSendReasoningEffort() throws {
+        #expect(try body(settings(thinking: "off"))["reasoning_effort"] == "none")
+        #expect(try body(settings(thinking: "high"))["reasoning_effort"] == "high")
+        #expect(try body(settings(thinking: "high"))["chat_template_kwargs"] == nil)
     }
 
-    @Test func reasoningEffortForGptOssAndDwarfStar() throws {
-        let high = settings(thinking: .high, profile: "gpt-oss")
-        let llama = try body(.llamaCpp, high)
-        #expect(llama["reasoning_effort"] == "high")
-        #expect(llama["chat_template_kwargs"]?["reasoning_effort"] == "high")
-        #expect(llama["thinking_budget_tokens"] == nil)
-        let ds4 = try body(.dwarfStar4, settings(thinking: .max, profile: "deepseek-v4"))
-        #expect(ds4["reasoning_effort"] == "max")
-        #expect(ds4["think"] == true)
-        let ds4Off = try body(.dwarfStar4, settings(thinking: .off, profile: "deepseek-v4"))
-        #expect(ds4Off["think"] == false)
-        #expect(ds4Off["reasoning_effort"] == nil)
+    @Test func templateVariableGoesToChatTemplateKwargs() throws {
+        let off = try body(settings(thinking: "Off", template: enableThinking))
+        #expect(off["chat_template_kwargs"]?["enable_thinking"] == false)
+        #expect(off["reasoning_effort"] == nil)
+        let none = try body(settings(thinking: nil, template: enableThinking))
+        #expect(none["chat_template_kwargs"] == nil, "no choice sends nothing; the template's default applies")
     }
 
-    @Test func defaultThinkingSendsNothing() throws {
-        let result = try body(.vllm, settings(thinking: .default, profile: "qwen3"))
+    @Test func reasoningEffortTemplateAlsoSendsTopLevel() throws {
+        let result = try body(settings(thinking: "High", template: reasoningEffort))
+        #expect(result["chat_template_kwargs"]?["reasoning_effort"] == "high")
+        #expect(result["reasoning_effort"] == "high")
+    }
+
+    @Test func budgetTemplateSendsNumbers() throws {
+        let budget = TemplateThinking(mechanism: .variable("thinking_budget"), options: [.init(label: "Off", value: .int(0)), .init(label: "4096 tokens", value: .int(4096))])
+        #expect(try body(settings(thinking: "4096 tokens", template: budget))["chat_template_kwargs"]?["thinking_budget"] == .int(4096))
+    }
+
+    @Test func promptSwitchAppendsToTheSystemPrompt() throws {
+        let template = TemplateThinking(mechanism: .promptSwitch, options: [.init(label: "Off", value: "/no_think"), .init(label: "On", value: "/think")])
+        let withSystem = try body(settings(thinking: "Off", template: template), messages: [.text(.system, "Be brief."), .text(.user, "Hi")])
+        #expect(withSystem["messages"]?[0]?["content"]?.stringValue?.hasSuffix("/no_think") == true)
+        let withoutSystem = try body(settings(thinking: "On", template: template))
+        #expect(withoutSystem["messages"]?[0]?["role"] == "system")
+        #expect(withoutSystem["messages"]?[0]?["content"] == "/think")
+    }
+
+    @Test func choiceTheTemplateDoesntOfferSendsNothing() throws {
+        let result = try body(settings(thinking: "high", template: enableThinking))
         #expect(result["chat_template_kwargs"] == nil)
         #expect(result["reasoning_effort"] == nil)
     }
 
     @Test func extraJSONMergesDeeply() throws {
         let extra: JSONValue = ["chat_template_kwargs": ["custom": 1], "seed": 7]
-        let result = try body(.llamaCpp, settings(thinking: .off, profile: "qwen3", extra: extra))
+        let result = try body(settings(thinking: "Off", template: enableThinking, extra: extra))
         #expect(result["chat_template_kwargs"]?["custom"] == .int(1))
         #expect(result["chat_template_kwargs"]?["enable_thinking"] == false)
         #expect(result["seed"] == .int(7))
@@ -128,36 +122,31 @@ struct OpenAIRequestBuilderTests {
         let assistant = ChatMessage(role: .assistant, content: [.text("")], reasoning: "thought", toolCalls: [call])
         let tool = ChatMessage(role: .tool, content: [.text("a")], toolCallID: "call_1")
 
-        let llama = try body(.llamaCpp, settings(), messages: [image, assistant, tool])
-        let messages = llama["messages"]?.arrayValue ?? []
+        let messages = try body(settings(), messages: [image, assistant, tool])["messages"]?.arrayValue ?? []
         #expect(messages[0]["content"]?[1]?["image_url"]?["url"]?.stringValue?.hasPrefix("data:image/png;base64,") == true)
         #expect(messages[1]["reasoning_content"] == "thought")
         #expect(messages[1]["content"] == .null)
         #expect(messages[1]["tool_calls"]?[0]?["function"]?["name"] == "echo")
         #expect(messages[2]["tool_call_id"] == "call_1")
 
-        let vllm = try body(.vllm, settings(), messages: [assistant])
-        #expect(vllm["messages"]?[0]?["content"]?.stringValue?.hasPrefix("<think>\nthought\n</think>") == true)
+        let openAI = try body(settings(), on: .openAI(), messages: [assistant])["messages"]?.arrayValue ?? []
+        #expect(openAI[0]["reasoning_content"] == nil, "OpenAI rejects fields it doesn't know")
     }
 
     @Test func imagesDroppedWithoutVision() throws {
         let image = ChatMessage(role: .user, content: [.text("look"), .image(data: Data([1]), mimeType: "image/png")])
-        let connection = ServerConnection.preset(.llamaCpp)
-        let result = try OpenAIRequestBuilder(connection: connection, apiKey: nil)
+        let result = try OpenAIRequestBuilder(connection: server, apiKey: nil)
             .body(for: ChatRequest(model: "m", messages: [image], supportsVision: false))
         #expect(result["messages"]?[0]?["content"] == "look")
     }
 
-    @Test func toolsAndContinue() throws {
-        let result = try body(.llamaCpp, settings(), tools: [CurlRenderer.exampleTool], continueFinal: true)
+    @Test func tools() throws {
+        let result = try body(settings(), tools: [CurlRenderer.exampleTool])
         #expect(result["tools"]?[0]?["function"]?["name"] == "get_current_time")
-        #expect(result["continue_final_message"] == true)
-        #expect(result["add_generation_prompt"] == false)
-        #expect(try body(.openAI, settings(), continueFinal: true)["continue_final_message"] == nil)
     }
 
     @Test func headersAndURL() throws {
-        var connection = ServerConnection.preset(.genericOpenAI, baseURL: URL(string: "http://host:9000")!)
+        var connection = ServerConnection.openAICompatible(baseURL: URL(string: "http://host:9000")!)
         connection.extraHeaders = ["X-Test": "1"]
         let request = try OpenAIRequestBuilder(connection: connection, apiKey: "secret").urlRequest(for: ChatRequest(model: "m", messages: [.text(.user, "x")]))
         #expect(request.url?.absoluteString == "http://host:9000/v1/chat/completions")
@@ -170,7 +159,7 @@ struct OpenAIRequestBuilderTests {
 @Suite("Anthropic request builder")
 struct AnthropicRequestBuilderTests {
     @Test func bodyShape() throws {
-        let connection = ServerConnection.preset(.anthropic)
+        let connection = ServerConnection.anthropic()
         let call = ToolCall(id: "toolu_1", name: "echo", arguments: "{\"text\":\"x\"}")
         let messages: [ChatMessage] = [
             .text(.system, "Be brief."),
@@ -178,8 +167,7 @@ struct AnthropicRequestBuilderTests {
             ChatMessage(role: .assistant, content: [.text("calling")], reasoning: "r", reasoningSignature: "sig", toolCalls: [call]),
             ChatMessage(role: .tool, content: [.text("x")], toolCallID: "toolu_1"),
         ]
-        var effective = settings([.temperature: .double(0.5), .maxTokens: .int(1000)])
-        effective.thinking = .default
+        let effective = settings([.temperature: .double(0.5), .maxTokens: .int(1000)])
         let body = try AnthropicRequestBuilder(connection: connection, apiKey: "k").body(for: ChatRequest(model: "claude-test", messages: messages, settings: effective))
         #expect(body["system"] == "Be brief.")
         #expect(body["max_tokens"] == .int(1000))
@@ -193,7 +181,7 @@ struct AnthropicRequestBuilderTests {
         #expect(wire[2]["content"]?[0]?["type"] == "tool_result")
 
         var thinking = effective
-        thinking.thinking = .high
+        thinking.thinking = "high"
         let withThinking = try AnthropicRequestBuilder(connection: connection, apiKey: "k").body(for: ChatRequest(model: "claude-test", messages: messages, settings: thinking))
         #expect(withThinking["thinking"]?["budget_tokens"] == .int(16384))
         #expect(withThinking["temperature"] == nil)
@@ -201,8 +189,7 @@ struct AnthropicRequestBuilderTests {
     }
 
     @Test func headers() throws {
-        let connection = ServerConnection.preset(.anthropic)
-        let request = try AnthropicRequestBuilder(connection: connection, apiKey: "k").urlRequest(for: ChatRequest(model: "c", messages: [.text(.user, "x")]))
+        let request = try AnthropicRequestBuilder(connection: .anthropic(), apiKey: "k").urlRequest(for: ChatRequest(model: "c", messages: [.text(.user, "x")]))
         #expect(request.value(forHTTPHeaderField: "x-api-key") == "k")
         #expect(request.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01")
         #expect(request.url?.path == "/v1/messages")
@@ -212,139 +199,117 @@ struct AnthropicRequestBuilderTests {
 @Suite("Settings resolver")
 struct SettingsResolverTests {
     @Test func precedenceAndProvenance() throws {
-        var connection = ServerConnection.preset(.llamaCpp)
-        connection.defaultsPolicy = .profileFirst
+        var connection = server
         connection.sampling[.topK] = .int(30)
-        let profile = registry.profile(id: "qwen3")!
+        connection.sampling[.temperature] = .double(1.0)
         let resolver = SettingsResolver(
             connection: connection,
-            workspace: SettingsOverrides(sampling: SamplingSettings([.minP: .double(0.1)])),
-            chat: SettingsOverrides(sampling: SamplingSettings([.temperature: .double(0.2)])),
-            profile: profile,
-            serverDefaults: SamplingSettings([.temperature: .double(0.8), .topP: .double(0.9), .repeatPenalty: .double(1.0)])
+            workspace: SettingsOverrides(sampling: SamplingSettings([.minP: .double(0.1), .temperature: .double(0.7)])),
+            chat: SettingsOverrides(sampling: SamplingSettings([.temperature: .double(0.2)]))
         )
         let effective = try resolver.resolve()
+        #expect(effective[.temperature]?.value == .double(0.2))
         #expect(effective[.temperature]?.source == .chat)
         #expect(effective[.minP]?.source == .workspace)
         #expect(effective[.topK]?.source == .connection)
-        #expect(effective[.topP]?.source == .profile)
-        #expect(effective[.topP]?.value == .double(0.95))
-        #expect(effective[.topP]?.disagreesWithServer == true)
-        #expect(effective[.repeatPenalty]?.source == .server)
-        #expect(effective[.repeatPenalty]?.isSent == false)
-        #expect(effective.sentSampling[.repeatPenalty] == nil)
+        #expect(effective[.topP] == nil, "nothing set anywhere: not sent")
+        #expect(effective.sentSampling.values.count == 3)
     }
 
-    @Test func serverFirstPolicy() throws {
-        let connection = ServerConnection.preset(.llamaCpp)
-        #expect(connection.defaultsPolicy == .serverFirst, "new connections trust the server's defaults")
-        let resolver = SettingsResolver(connection: connection, profile: registry.profile(id: "qwen3")!,
-                                        serverDefaults: SamplingSettings([.temperature: .double(0.8)]))
+    @Test func thinkingChoiceFromChatThenModel() throws {
+        let resolver = SettingsResolver(
+            connection: server,
+            workspace: SettingsOverrides(thinking: "On"),
+            chat: SettingsOverrides(thinking: "Off"),
+            thinkingTemplate: enableThinking
+        )
         let effective = try resolver.resolve()
-        #expect(effective[.temperature]?.source == .server)
-        #expect(effective[.topP]?.source == .profile)
+        #expect(effective.thinking == "Off")
+        #expect(effective.thinkingSource == .chat)
+
+        let modelOnly = try SettingsResolver(connection: server, workspace: SettingsOverrides(thinking: "On"), thinkingTemplate: enableThinking).resolve()
+        #expect(modelOnly.thinking == "On")
+        #expect(modelOnly.thinkingSource == .workspace)
     }
 
-    @Test func thinkingSelectsProfilePreset() throws {
-        let profile = registry.profile(id: "qwen3")!
-        var connection = ServerConnection.preset(.vllm)
-        connection.thinking = ThinkingSettings(level: .off)
-        let off = try SettingsResolver(connection: connection, profile: profile).resolve()
-        #expect(off[.temperature]?.value == .double(0.7))
-        let on = try SettingsResolver(connection: connection, chat: SettingsOverrides(thinking: .high), profile: profile).resolve()
-        #expect(on.thinking == .high)
-        #expect(on.thinkingSource == .chat)
-        #expect(on[.temperature]?.value == .double(0.6))
+    @Test(arguments: ["default", "max", "high"])
+    func choicesTheModelDoesntOfferAreIgnored(choice: String) throws {
+        let effective = try SettingsResolver(connection: server, chat: SettingsOverrides(thinking: choice), thinkingTemplate: enableThinking).resolve()
+        #expect(effective.thinking == nil)
+    }
+
+    @Test func standardLevelsWithoutATemplate() throws {
+        let effective = try SettingsResolver(connection: server, chat: SettingsOverrides(thinking: "medium")).resolve()
+        #expect(effective.thinking == "medium")
+        #expect(effective.thinkingMenu.items.map(\.label) == ["Off", "Low", "Medium", "High"])
+        #expect(try SettingsResolver(connection: server, chat: SettingsOverrides(thinking: "On")).resolve().thinking == nil)
+    }
+
+    @Test func menuComesFromTheTemplate() {
+        let menu = ThinkingMenu(template: reasoningEffort)
+        #expect(menu.items.map(\.label) == ["Low", "Medium", "High"])
+        #expect(menu.defaultLabel == "Medium")
+        #expect(ThinkingMenu(template: TemplateThinking(mechanism: .none, startsOpen: true)).isEmpty)
+    }
+
+    @Test func sentFieldsSummary() throws {
+        var effective = settings([.temperature: .double(0.6)], thinking: "Off", template: enableThinking)
+        let fields = effective.sentFields(apiStyle: .openAIChat)
+        #expect(fields.thinking == ["chat_template_kwargs.enable_thinking false"])
+        #expect(fields.sampling == ["temperature 0.6"])
+        effective.thinking = nil
+        #expect(effective.sentFields(apiStyle: .openAIChat).thinking.isEmpty)
     }
 
     @Test func systemPromptAndExtraJSON() throws {
-        var connection = ServerConnection.preset(.llamaCpp)
-        connection.systemPrompt = "Connection prompt"
+        var connection = server
+        connection.systemPrompt = "Server prompt"
         connection.extraBodyJSON = "{\"a\": 1, \"nested\": {\"x\": 1}}"
         let resolver = SettingsResolver(
             connection: connection,
-            workspace: SettingsOverrides(systemPrompt: "Workspace prompt", extraBodyJSON: "{\"nested\": {\"y\": 2}}"),
-            chat: SettingsOverrides(extraBodyJSON: "{\"a\": 3}"),
-            profile: .generic
+            workspace: SettingsOverrides(systemPrompt: "Model prompt", extraBodyJSON: "{\"nested\": {\"y\": 2}}"),
+            chat: SettingsOverrides(extraBodyJSON: "{\"a\": 3}")
         )
         let effective = try resolver.resolve()
-        #expect(effective.systemPrompt == "Workspace prompt")
+        #expect(effective.systemPrompt == "Model prompt")
         #expect(effective.systemPromptSource == .workspace)
         #expect(effective.extraBody == ["a": 3, "nested": ["x": 1, "y": 2]])
     }
 
     @Test func invalidExtraJSONThrows() {
-        var connection = ServerConnection.preset(.llamaCpp)
+        var connection = server
         connection.extraBodyJSON = "{not json"
         #expect(throws: SettingsError.self) {
-            _ = try SettingsResolver(connection: connection, profile: .generic).resolve()
+            _ = try SettingsResolver(connection: connection).resolve()
         }
     }
 }
 
-@Suite("Model profiles")
-struct ModelProfileTests {
-    @Test(arguments: [
-        ("unsloth/Qwen3.8-27B-GGUF", "qwen3.5"),
-        ("Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit", "qwen3.5"),
-        ("Qwen/Qwen3.5-397B-A17B", "qwen3.5"),
-        ("deepseek-v4-flash", "deepseek-v4"),
-        ("zai-org/GLM-5", "glm"),
-        ("GLM-4.6V-Flash", "glm-v"),
-        ("moonshotai/Kimi-K2-Thinking", "kimi-k2-thinking"),
-        ("Kimi-K2-Instruct-0905", "kimi-k2"),
-    ])
-    func matching(modelID: String, expected: String) {
-        #expect(bundled.match(modelID: modelID)?.id == expected)
+@Suite("Saved data")
+struct SavedDataTests {
+    @Test func serverSavedWithAnEngineStillLoads() throws {
+        let json = """
+        {"id": "\(UUID().uuidString)", "name": "Mac", "engine": "llamaCpp", "apiStyle": "openAIChat",
+         "baseURL": "http://192.168.1.20:8080", "apiPrefix": "/v1", "extraHeaders": {}, "profileID": "qwen3",
+         "defaultsPolicy": "serverFirst", "sampling": {"temperature": 0.6, "dry_base": 1.75},
+         "thinking": {"level": "default"}, "requestTimeout": 600, "createdAt": 0, "updatedAt": 0}
+        """
+        let connection = try JSONDecoder().decode(ServerConnection.self, from: Data(json.utf8))
+        #expect(connection.name == "Mac")
+        #expect(connection.apiStyle == .openAIChat)
+        #expect(connection.sampling.values == [.temperature: .double(0.6)])
     }
 
-    @Test(arguments: ["mlx-community/Qwen3-32B-4bit", "google/gemma-3-1b-it", "openai/gpt-oss-20b", "llava-v1.6-mistral-7b"])
-    func olderFamiliesFallBackToGeneric(modelID: String) {
-        #expect(bundled.match(modelID: modelID) == nil)
-        #expect(bundled.resolve(modelID: modelID, explicitID: nil).id == "generic")
-    }
-
-    @Test func customProfilesWin() {
-        var custom = ModelProfile(id: "mine", displayName: "Mine", match: ["qwen3"])
-        custom.sampling = ProfileSampling(standard: SamplingSettings([.temperature: .double(0.1)]))
-        var local = registry
-        local.setCustom([custom])
-        #expect(local.match(modelID: "qwen3.8-8b")?.id == "mine")
-        #expect(local.resolve(modelID: "unknown-model", explicitID: nil).id == "generic")
-        #expect(local.resolve(modelID: "qwen3.8", explicitID: "kimi-k2").id == "kimi-k2")
-    }
-
-    @Test func customProfileReplacesBuiltIn() {
-        var replacement = registry.profile(id: "kimi-k2")!
-        replacement.sampling = ProfileSampling(standard: SamplingSettings([.temperature: .double(0.3)]))
-        var local = registry
-        local.setCustom([replacement])
-        #expect(local.replacesBuiltIn("kimi-k2"))
-        #expect(local.visibleBuiltIn.contains { $0.id == "kimi-k2" } == false)
-        #expect(local.all.filter { $0.id == "kimi-k2" }.count == 1)
-        #expect(local.profile(id: "kimi-k2")?.isCustom == true)
-        #expect(local.match(modelID: "kimi-k2-instruct")?.sampling.standard?[.temperature] == .double(0.3))
-    }
-
-    @Test func hiddenBuiltInStopsMatching() {
-        var local = registry
-        local.setHiddenBuiltInIDs(["kimi-k2-thinking"])
-        #expect(local.hiddenBuiltIn.map(\.id) == ["kimi-k2-thinking"])
-        #expect(local.profile(id: "kimi-k2-thinking") == nil)
-        #expect(local.resolve(modelID: "unknown", explicitID: "kimi-k2-thinking").id == "generic")
-        #expect(local.match(modelID: "Kimi-K2-Thinking")?.id == "kimi-k2")
-        local.setHiddenBuiltInIDs([])
-        #expect(local.match(modelID: "Kimi-K2-Thinking")?.id == "kimi-k2-thinking")
-    }
-
-    @Test func bundledProfilesDecode() {
-        #expect(bundled.builtIn.map(\.id) == ["qwen3.5", "deepseek-v4", "glm-v", "glm", "kimi-k2-thinking", "kimi-k2"])
-        #expect(bundled.profile(id: "qwen3.5")?.sampling.thinking?[.topK] == .int(20))
+    @Test func overridesSavedWithOldThinkingLevelsStillLoad() throws {
+        let overrides = try JSONDecoder().decode(SettingsOverrides.self, from: Data(#"{"sampling": {}, "thinking": "default", "profileSampling": true}"#.utf8))
+        #expect(overrides.thinking == "default")
+        let effective = try SettingsResolver(connection: server, chat: overrides).resolve()
+        #expect(effective.thinking == nil)
     }
 }
 
 @Suite("Model lists")
-struct ModelListOrderTests {
+struct ModelListTests {
     @Test func parsedModelsAreSortedByID() throws {
         let json = """
         {"data": [
@@ -360,6 +325,22 @@ struct ModelListOrderTests {
         ])
     }
 
+    @Test func contextAndImagesFromTheList() throws {
+        let json = """
+        {"data": [
+            {"id": "a", "max_model_len": 200000, "capabilities": {"image": true}},
+            {"id": "b", "context_length": 32768, "architecture": {"input_modalities": ["text"]}},
+            {"id": "c"}
+        ]}
+        """
+        let models = try ModelListParser.parse(Data(json.utf8))
+        #expect(models[0].contextLength == 200_000)
+        #expect(models[0].supportsVision == true)
+        #expect(models[1].contextLength == 32768)
+        #expect(models[1].supportsVision == false)
+        #expect(models[2].supportsVision == nil)
+    }
+
     @Test func automaticChoiceNeverPicksByPosition() {
         let many = [RemoteModel(id: "a/one"), RemoteModel(id: "b/two"), RemoteModel(id: "c/three")]
         #expect(AutomaticModelChoice.choose(from: many) == nil)
@@ -367,13 +348,6 @@ struct ModelListOrderTests {
         #expect(AutomaticModelChoice.choose(from: many, preferred: "z/missing") == nil)
         #expect(AutomaticModelChoice.choose(from: [RemoteModel(id: "only")]) == "only")
         #expect(AutomaticModelChoice.choose(from: []) == nil)
-    }
-
-    @Test func automaticChoiceTakesTheSingleLoadedModel() {
-        var models = [RemoteModel(id: "a", loadState: .unloaded), RemoteModel(id: "b", loadState: .loaded), RemoteModel(id: "c", loadState: .unknown)]
-        #expect(AutomaticModelChoice.choose(from: models) == "b")
-        models[0].loadState = .loaded
-        #expect(AutomaticModelChoice.choose(from: models) == nil, "two loaded models are a real choice")
     }
 
     @Test func shortNameOrderFollowsTheShownName() {
@@ -395,8 +369,7 @@ struct CurlAndURLTests {
     }
 
     @Test func curlMasksKeyAndUsesHeredoc() throws {
-        let connection = ServerConnection.preset(.openAI)
-        let request = try OpenAIRequestBuilder(connection: connection, apiKey: "sk-real").urlRequest(for: ChatRequest(model: "gpt", messages: [.text(.user, "it's")]))
+        let request = try OpenAIRequestBuilder(connection: .openAI(), apiKey: "sk-real").urlRequest(for: ChatRequest(model: "gpt", messages: [.text(.user, "it's")]))
         let masked = CurlRenderer.render(request)
         #expect(masked.contains("\"Authorization: Bearer $GUEEE_API_KEY\""))
         #expect(!masked.contains("sk-real"))
@@ -405,12 +378,12 @@ struct CurlAndURLTests {
         #expect(CurlRenderer.render(request, revealKey: true).contains("sk-real"))
     }
 
-    @Test func examplesForEngines() {
-        let llama = CurlRenderer.examples(connection: .preset(.llamaCpp), apiKey: nil, model: "m", settings: EffectiveSettings())
-        #expect(llama.map(\.id).contains("props"))
-        #expect(llama.map(\.id).contains("apply-template"))
-        let openai = CurlRenderer.examples(connection: .preset(.openAI), apiKey: nil, model: "m", settings: EffectiveSettings())
-        #expect(!openai.map(\.id).contains("props"))
+    @Test func examples() {
+        let ids = CurlRenderer.examples(connection: server, apiKey: nil, model: "m", settings: EffectiveSettings()).map(\.id)
+        #expect(ids.contains("models") && ids.contains("chat") && ids.contains("thinking-off") && ids.contains("thinking-high"))
+        let qwen = CurlRenderer.examples(connection: server, apiKey: nil, model: "m", settings: settings(template: enableThinking)).map(\.id)
+        #expect(qwen.contains("thinking-Off") && qwen.contains("thinking-On"))
+        let openai = CurlRenderer.examples(connection: .openAI(), apiKey: nil, model: "m", settings: EffectiveSettings())
         #expect(openai.first { $0.id == "models" }?.command.contains("$GUEEE_API_KEY") == true)
     }
 }
