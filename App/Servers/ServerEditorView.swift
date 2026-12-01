@@ -16,7 +16,9 @@ struct ServerEditorView: View {
 
     var body: some View {
         Group {
-            if draft != nil {
+            if let draft, draft.isOnDevice {
+                onDeviceForm
+            } else if draft != nil {
                 form
             } else {
                 ProgressView()
@@ -30,7 +32,7 @@ struct ServerEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { save() }
-                    .disabled(URLBuilder.normalize(urlText) == nil)
+                    .disabled(draft?.isOnDevice != true && URLBuilder.normalize(urlText) == nil)
             }
         }
         .onAppear(perform: loadDraft)
@@ -38,6 +40,43 @@ struct ServerEditorView: View {
 
     private var binding: Binding<ServerConnection> {
         Binding(get: { draft ?? ServerConnection.openAICompatible(baseURL: URL(string: "http://localhost")!) }, set: { draft = $0 })
+    }
+
+    /// The built-in on-device "server": a name and default settings, no address or key.
+    @ViewBuilder
+    private var onDeviceForm: some View {
+        let connection = binding
+        Form {
+            Section {
+                LabeledContent("Name") {
+                    TextField("Name", text: connection.name)
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Memory for Models", value: OnDeviceLibrary.bytes(app.onDevice.availableMemory))
+                LabeledContent("Storage Used", value: OnDeviceLibrary.bytes(app.onDevice.storageUsed))
+            } footer: {
+                Text("Models here run on this device, with no network. Download and delete them in the model library (Get Models… under this section in the list).")
+            }
+            Section {
+                NavigationLink("Sampling and System Prompt") {
+                    Form {
+                        SettingsLevelSections(
+                            sampling: connection.wrappedValue.sampling,
+                            thinking: nil,
+                            systemPrompt: connection.wrappedValue.systemPrompt,
+                            extraJSON: connection.wrappedValue.extraBodyJSON,
+                            effective: nil,
+                            onSampling: { key, value in draft?.sampling[key] = value },
+                            onSystemPrompt: { draft?.systemPrompt = $0 },
+                            onExtraJSON: { draft?.extraBodyJSON = $0 }
+                        )
+                    }
+                    .navigationTitle("Default Settings")
+                }
+            } footer: {
+                Text("Values you set here apply to every on-device model. Without a value, each model uses the defaults it came with.")
+            }
+        }
     }
 
     @ViewBuilder
@@ -50,7 +89,7 @@ struct ServerEditorView: View {
                         .multilineTextAlignment(.trailing)
                 }
                 Picker("API", selection: connection.apiStyle) {
-                    ForEach(APIStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(APIStyle.networkStyles, id: \.self) { Text($0.label).tag($0) }
                 }
                 LabeledContent("URL") {
                     TextField("http://192.168.1.20:8000", text: $urlText)
@@ -66,7 +105,7 @@ struct ServerEditorView: View {
                         .multilineTextAlignment(.trailing)
                 }
                 Picker("API", selection: connection.apiStyle) {
-                    ForEach(APIStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(APIStyle.networkStyles, id: \.self) { Text($0.label).tag($0) }
                 }
                 if let requestURL = chatRequestURL {
                     LabeledContent("Chat requests go to") {
@@ -206,7 +245,7 @@ struct ServerEditorView: View {
 
     private func save() {
         guard var updated = draft else { return }
-        if let normalized = URLBuilder.normalize(urlText, defaultPrefix: updated.apiPrefix) {
+        if !updated.isOnDevice, let normalized = URLBuilder.normalize(urlText, defaultPrefix: updated.apiPrefix) {
             updated.baseURL = normalized.base
         }
         let key: String? = keyChanged ? apiKey : nil

@@ -216,9 +216,13 @@ private struct ModelMissingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("\(workspace.connection.name) doesn't list \(workspace.displayName) right now.", systemImage: "exclamationmark.triangle")
+            Label(workspace.connection.isOnDevice
+                  ? "\(workspace.displayName) isn't downloaded on this device."
+                  : "\(workspace.connection.name) doesn't list \(workspace.displayName) right now.", systemImage: "exclamationmark.triangle")
                 .font(.subheadline)
-            Text("Your chats are still here. Start the model on the server, or continue this chat with another model.")
+            Text(workspace.connection.isOnDevice
+                 ? "Your chats are still here. Download the model again in the model library, or continue this chat with another model."
+                 : "Your chats are still here. Start the model on the server, or continue this chat with another model.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             HStack {

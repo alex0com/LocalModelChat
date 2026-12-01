@@ -1,4 +1,5 @@
 import GueeeCore
+import GueeeLocal
 import SwiftUI
 
 /// First column: one section per server; each row is a model you've added (a workspace).
@@ -12,7 +13,7 @@ struct ModelsListView: View {
 
     var body: some View {
         List(selection: $navigator.sidebarSelection) {
-            ForEach(app.connections) { connection in
+            ForEach(app.orderedConnections) { connection in
                 Section {
                     ForEach(app.listedWorkspaces(for: connection.id)) { workspace in
                         WorkspaceRow(workspace: workspace, connection: connection)
@@ -37,9 +38,9 @@ struct ModelsListView: View {
                         app.moveWorkspaces(connectionID: connection.id, from: source, to: destination)
                     }
                     Button {
-                        navigator.sheet = .addModel(connectionID: connection.id)
+                        navigator.sheet = connection.isOnDevice ? .modelLibrary : .addModel(connectionID: connection.id)
                     } label: {
-                        Label("Add Model…", systemImage: "plus")
+                        Label(connection.isOnDevice ? "Get Models…" : "Add Model…", systemImage: connection.isOnDevice ? "arrow.down.circle" : "plus")
                             .foregroundStyle(.tint)
                     }
                 } header: {
@@ -144,16 +145,22 @@ private struct WorkspaceRow: View {
     var body: some View {
         let state = app.serverState(connection.id)
         let remote = state.capabilities.model(id: workspace.modelID)
-        let missing = state.capabilities.reachable && !state.capabilities.models.isEmpty && remote == nil
+        let missing = connection.isOnDevice
+            ? workspace.modelID != LocalModelCatalog.appleModelID && !app.onDevice.isInstalled(workspace.modelID)
+            : state.capabilities.reachable && !state.capabilities.models.isEmpty && remote == nil
         HStack(spacing: 10) {
-            Image(systemName: "cpu")
+            Image(systemName: workspace.modelID == LocalModelCatalog.appleModelID ? "apple.intelligence" : "cpu")
                 .foregroundStyle(missing ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
             VStack(alignment: .leading, spacing: 2) {
-                Text(workspace.displayName)
+                Text(workspace.modelID == LocalModelCatalog.appleModelID ? "Apple On-Device Model" : displayName)
                     .lineLimit(1)
                     .foregroundStyle(missing ? .secondary : .primary)
                 if missing {
-                    Text("Not on server")
+                    Text(connection.isOnDevice ? "Not downloaded" : "Not on server")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let status = memoryStatus {
+                    Text(status)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -162,6 +169,22 @@ private struct WorkspaceRow: View {
         }
         .badge(app.conversationCounts[workspace.id] ?? 0)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Catalog name for downloaded models (e.g. "Qwen3.5 4B"), otherwise the short model ID.
+    private var displayName: String {
+        guard connection.isOnDevice else { return workspace.displayName }
+        return app.onDevice.installedModel(workspace.modelID)?.entry.name ?? LocalModelCatalog.entry(id: workspace.modelID)?.name ?? workspace.displayName
+    }
+
+    /// "In memory" / "Loading…" for the on-device model the runtime holds.
+    private var memoryStatus: String? {
+        guard connection.isOnDevice else { return nil }
+        switch app.onDevice.runtimeState {
+        case .loaded(let id) where id == workspace.modelID: return "In memory"
+        case .loading(let id, _) where id == workspace.modelID: return "Loading…"
+        default: return nil
+        }
     }
 }
 
@@ -175,14 +198,26 @@ private struct ServerHeader: View {
     var body: some View {
         let status = app.serverState(connection.id).status
         Menu {
-            Button("Add Model…", systemImage: "plus") { navigator.sheet = .addModel(connectionID: connection.id) }
-            Button("Edit Server…", systemImage: "slider.horizontal.3") { navigator.sheet = .editServer(connection.id) }
-            Button("Check Now", systemImage: "arrow.clockwise") { Task { await app.refreshServer(connection.id) } }
-            Divider()
-            Button("Delete Server…", systemImage: "trash", role: .destructive, action: onDelete)
+            if connection.isOnDevice {
+                Button("Model Library…", systemImage: "arrow.down.circle") { navigator.sheet = .modelLibrary }
+                Button("Default Settings…", systemImage: "slider.horizontal.3") { navigator.sheet = .editServer(connection.id) }
+                Button("Free Memory", systemImage: "memorychip") { Task { await app.onDevice.unload() } }
+                    .disabled(app.onDevice.activeModelID == nil)
+            } else {
+                Button("Add Model…", systemImage: "plus") { navigator.sheet = .addModel(connectionID: connection.id) }
+                Button("Edit Server…", systemImage: "slider.horizontal.3") { navigator.sheet = .editServer(connection.id) }
+                Button("Check Now", systemImage: "arrow.clockwise") { Task { await app.refreshServer(connection.id) } }
+                Divider()
+                Button("Delete Server…", systemImage: "trash", role: .destructive, action: onDelete)
+            }
         } label: {
             HStack(spacing: 6) {
-                StatusDot(status: status)
+                if connection.isOnDevice {
+                    Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                        .foregroundStyle(.secondary)
+                } else {
+                    StatusDot(status: status)
+                }
                 Text(connection.name)
                     .lineLimit(1)
                 Spacer(minLength: 0)

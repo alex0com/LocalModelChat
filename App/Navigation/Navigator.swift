@@ -19,6 +19,7 @@ final class Navigator {
         case addModel(connectionID: UUID)
         case otherModel(connectionID: UUID)
         case continueWithModel(conversationID: UUID, workspaceID: UUID)
+        case modelLibrary
 
         var id: String {
             switch self {
@@ -28,6 +29,7 @@ final class Navigator {
             case .addModel(let id): "addModel-\(id)"
             case .otherModel(let id): "otherModel-\(id)"
             case .continueWithModel(let id, _): "continue-\(id)"
+            case .modelLibrary: "modelLibrary"
             }
         }
     }

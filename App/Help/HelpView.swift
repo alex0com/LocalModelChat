@@ -80,6 +80,27 @@ struct HelpTopic: Identifiable {
                 "To continue a chat with a different model, long-press the chat or use the title menu and choose **Continue with Another Model…**. The chat is copied; the original stays.",
             ]),
         ]),
+        HelpTopic(title: "Models on This Device", icon: "iphone", sections: [
+            Section(heading: "", paragraphs: [
+                "Models under **On This iPhone** (or iPad) run on the device itself, with no network. Tap **Get Models…** to download one, or use **Apple On-Device Model**, which is built in when Apple Intelligence is on.",
+                "Downloaded models are open-weight models converted for MLX, from Hugging Face. The library suggests models that fit this device; you can also enter any mlx-community model ID.",
+            ]),
+            Section(heading: "Memory", paragraphs: [
+                "iOS gives an app only part of the device's memory: about 6 GB on a 12 GB iPhone. A model needs its download size plus room for the chat. The library marks each model **Fits**, **Tight fit** or **Too big**, and the app checks again before loading one.",
+                "One model is in memory at a time. Opening another model replaces it. **Free Memory** (in the section menu or the chat settings) unloads it.",
+            ]),
+            Section(heading: "When you leave the app", paragraphs: [
+                "iOS doesn't let apps use the GPU in the background, so a reply from an on-device model stops when you switch apps or lock the screen. Tap **Continue** or **Retry** when you're back.",
+                "Downloads continue briefly in the background. If one stops, start it again: finished files are kept.",
+            ]),
+            Section(heading: "Thinking", paragraphs: [
+                "The app reads each downloaded model's chat template to find its thinking switch, so **Thinking** offers the model's own options.",
+            ]),
+            Section(heading: "Storage and battery", paragraphs: [
+                "Models take 1 to 5 GB each and aren't included in backups. Delete them in the library to free space; their chats stay.",
+                "Running a model uses a lot of power and can make the device warm. Long chats are slower to start, because the model reads the whole conversation first.",
+            ]),
+        ]),
         HelpTopic(title: "Reaching Your Server", icon: "wifi", sections: [
             Section(heading: "Same network", paragraphs: [
                 "Your iPhone or iPad must be on the same Wi-Fi network as the computer that runs the server, or connected to it through a VPN such as Tailscale.",

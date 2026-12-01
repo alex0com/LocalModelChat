@@ -19,6 +19,8 @@ options:
 packages:
   GueeeKit:
     path: Packages/GueeeKit
+  GueeeLocal:
+    path: Packages/GueeeLocal
   SwiftMath:
     url: https://github.com/mgriebling/SwiftMath
     exactVersion: 1.7.3
@@ -47,6 +49,8 @@ targets:
         product: GueeeTranscript
       - package: SwiftMath
         product: SwiftMath
+      - package: GueeeLocal
+        product: GueeeLocal
       - sdk: PDFKit.framework
       - sdk: WebKit.framework
       - sdk: Security.framework

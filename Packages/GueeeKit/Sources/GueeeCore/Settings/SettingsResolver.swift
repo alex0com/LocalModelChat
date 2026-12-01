@@ -181,6 +181,12 @@ extension EffectiveSettings {
             if let budget = ThinkingRequest.anthropicBudget(choice: thinking) {
                 thinkingFields.append("thinking.budget_tokens \(budget)")
             }
+        case .onDevice:
+            let context = ThinkingRequest.templateContext(choice: thinking, template: thinkingTemplate)
+            for (key, value) in context.variables.sorted(by: { $0.key < $1.key }) {
+                thinkingFields.append("template \(key) \(value.encodedString())")
+            }
+            if let suffix = context.systemPromptSuffix { thinkingFields.append("system prompt + \(suffix)") }
         }
         let sent = sentSampling
         let samplingFields = SamplingKey.displayOrder.compactMap { key -> String? in

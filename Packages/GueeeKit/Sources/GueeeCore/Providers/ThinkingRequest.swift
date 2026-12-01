@@ -33,6 +33,19 @@ public enum ThinkingRequest {
         return fields
     }
 
+    /// For on-device models: variables passed to the model's chat template when the prompt is
+    /// rendered, and text appended to the system prompt. A standard level without an analyzed
+    /// template becomes `reasoning_effort`, which templates that know it (gpt-oss) use and the
+    /// rest ignore.
+    public static func templateContext(choice: String?, template: TemplateThinking?) -> (variables: [String: JSONValue], systemPromptSuffix: String?) {
+        let fields = openAI(choice: choice, template: template)
+        var variables = fields.body["chat_template_kwargs"]?.objectValue ?? [:]
+        for (key, value) in fields.body where key != "chat_template_kwargs" {
+            variables[key] = value
+        }
+        return (variables, fields.systemPromptSuffix)
+    }
+
     /// Anthropic's `thinking.budget_tokens` for a standard level; `nil` sends no thinking.
     public static func anthropicBudget(choice: String?) -> Int? {
         choice.flatMap(ThinkingLevel.init(rawValue:))?.anthropicBudgetTokens

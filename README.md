@@ -51,6 +51,19 @@ switches thinking (`enable_thinking`, `thinking`, `reasoning_effort`, `thinking_
 reasoning tag itself. Thinking then offers those options and sends them in
 `chat_template_kwargs`. Nothing else is taken from the template.
 
+## Models on this device
+
+GUeeeChat can also run models on the iPhone or iPad itself, under **On This iPhone**:
+
+- **Open-weight models** with [MLX](https://github.com/ml-explore/mlx-swift-lm), downloaded from
+  Hugging Face: a suggested list (Qwen3.5, Gemma 4, LFM2.5, SmolLM3, Ministral 3) or any
+  mlx-community model ID. The library shows each model's size and whether it fits in the memory
+  iOS gives the app (about 6 GB on a 12 GB iPhone).
+- **Apple's on-device model** (Foundation Models), with no download, when Apple Intelligence is on.
+
+On-device replies stop when the app goes to the background (iOS doesn't let apps use the GPU
+there); Continue picks up the reply.
+
 ## Tools (MCP)
 
 GUeeeChat connects to MCP servers over Streamable HTTP or SSE, lets models call their tools with
@@ -112,10 +125,11 @@ xcodebuild -project GUeeeChat.xcodeproj -scheme GUeeeChat \
 | Folder | Contents |
 |---|---|
 | `App/` | The iOS app: SwiftUI screens and the UIKit transcript |
-| `Packages/GueeeKit/` | Swift package with the app's logic and the tests |
+| `Packages/GueeeKit/` | Swift package with the app's logic and the tests (macOS and Linux) |
+| `Packages/GueeeLocal/` | On-device models: MLX and Apple's model (Apple platforms only) |
 | `Config/` | Build settings (`.xcconfig` files) |
 | `Tools/` | Icon script, mock servers |
-| `docs/` | Plan (`PLAN.md`) and handoff notes (`HANDOFF.md`) |
+| `docs/` | Plans (`PLAN.md`, `ON-DEVICE-PLAN.md`) and handoff notes (`HANDOFF.md`) |
 
 ## Acknowledgements
 
@@ -131,6 +145,9 @@ work.
 | [swift-jinja](https://github.com/huggingface/swift-jinja) | Reading chat templates | Apache 2.0 |
 | [SwiftMath](https://github.com/mgriebling/SwiftMath) | Math (LaTeX) | MIT |
 | [swift-log](https://github.com/apple/swift-log) | Log messages | Apache 2.0 |
+| [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) | Running models on the device | MIT |
+| [swift-huggingface](https://github.com/huggingface/swift-huggingface) | Hugging Face client (used by mlx-swift-lm) | Apache 2.0 |
+| [swift-transformers](https://github.com/huggingface/swift-transformers) | Tokenizers | Apache 2.0 |
 
 ## License
 

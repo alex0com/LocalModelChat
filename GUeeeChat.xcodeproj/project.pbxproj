@@ -36,8 +36,10 @@
 		AD5643E5866FE86BFA43A416 /* AppCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B4EA2FA0307489B9BBD694 /* AppCommands.swift */; };
 		B2C137A68B51B36622E8AB79 /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C13A5B53BFB238F1CD331B /* MarkdownRenderer.swift */; };
 		B90DDD4A586313C45F255607 /* GueeeMCP in Frameworks */ = {isa = PBXBuildFile; productRef = E81DE7225127544871B01D14 /* GueeeMCP */; };
+		BE93C4509C3CEF9F7C9D8821 /* GueeeLocal in Frameworks */ = {isa = PBXBuildFile; productRef = EC82810A1AC60B6C99F62A2E /* GueeeLocal */; };
 		BEB607970E63CCD5D5E815FC /* MathRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D02F2D2E252FF198B70FEE0 /* MathRenderer.swift */; };
 		BF76DB9601A8EF55B085715C /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 28789D6DF1E1DE4C368F6142 /* SwiftMath */; };
+		C2A0C50142DB97B465DE7C19 /* ModelLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAD6F616F5059F85C52497F /* ModelLibraryView.swift */; };
 		C5FDD509C3684105163CB235 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FC70FA10317AA7F51D6F1F77 /* PrivacyInfo.xcprivacy */; };
 		C805D57DF1DBF3954DADE7E7 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB2043C6CCC7628AB7CEFF5 /* HelpView.swift */; };
 		CA4141BE98CCC392355076B0 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7CA03E1358D09AE3A82EED77 /* WebKit.framework */; };
@@ -54,6 +56,7 @@
 		F0B6F2B772A0E89DB854B071 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E234687DA15F375511259E6D /* InspectorView.swift */; };
 		F2E456D26CCFE7FA4614AE7C /* AttachmentLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0DFA6C2EE55337C21DFDE14 /* AttachmentLoader.swift */; };
 		F4BD7163F4E8626179B7AB32 /* GUeeeChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0887DB24EC0A99055B13FC82 /* GUeeeChatApp.swift */; };
+		FBFC62F323E09D61F9E562A6 /* OnDeviceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75B59D8CD126CCDA3B270976 /* OnDeviceLibrary.swift */; };
 		FDC764718172AE7DCCC2D34B /* ModelsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3368D9747CA26B47B7734277 /* ModelsListView.swift */; };
 /* End PBXBuildFile section */
 
@@ -68,6 +71,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		03574EA462BF86DF61C5E6A9 /* GueeeLocal */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GueeeLocal; path = Packages/GueeeLocal; sourceTree = SOURCE_ROOT; };
 		0887DB24EC0A99055B13FC82 /* GUeeeChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GUeeeChatApp.swift; sourceTree = "<group>"; };
 		09BA6BA33D6D85FF6D72579A /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		134D1657EC5F55407BFDA7E7 /* SamplingEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamplingEditor.swift; sourceTree = "<group>"; };
@@ -90,6 +94,7 @@
 		5FB6828971390851E2B32F23 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		64838439EB4B0989F82DFF87 /* TranscriptRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptRows.swift; sourceTree = "<group>"; };
 		680F05F6CCF9A356832FE04E /* RecentlyDeletedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentlyDeletedView.swift; sourceTree = "<group>"; };
+		75B59D8CD126CCDA3B270976 /* OnDeviceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceLibrary.swift; sourceTree = "<group>"; };
 		75D28AFB0DD8C17EA930006E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7CA03E1358D09AE3A82EED77 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		7F3E513612743799652EC3C9 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -111,6 +116,7 @@
 		DF8BFCF22ADD8C1A9E2E9F41 /* PDFKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = PDFKit.framework; path = System/Library/Frameworks/PDFKit.framework; sourceTree = SDKROOT; };
 		E139E43E533ACF20EF156FAB /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		E234687DA15F375511259E6D /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		EFAD6F616F5059F85C52497F /* ModelLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelLibraryView.swift; sourceTree = "<group>"; };
 		F200B47373C68CE8E79D6C16 /* GUeeeChat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GUeeeChat.entitlements; sourceTree = "<group>"; };
 		F297746D8ECA81A95A51A6AC /* BackgroundActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundActivity.swift; sourceTree = "<group>"; };
 		F579D6B11BFAF254A8A765FB /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -129,6 +135,7 @@
 				B90DDD4A586313C45F255607 /* GueeeMCP in Frameworks */,
 				464A9B5EC26538EAC67D6D1E /* GueeeTranscript in Frameworks */,
 				BF76DB9601A8EF55B085715C /* SwiftMath in Frameworks */,
+				BE93C4509C3CEF9F7C9D8821 /* GueeeLocal in Frameworks */,
 				AABB0173E3D2F6DD031E87C7 /* PDFKit.framework in Frameworks */,
 				CA4141BE98CCC392355076B0 /* WebKit.framework in Frameworks */,
 				D55E8F1F417D275E5762DBF5 /* Security.framework in Frameworks */,
@@ -156,6 +163,15 @@
 			path = Models;
 			sourceTree = "<group>";
 		};
+		27A80C10D3B32747B3E69E9C /* Local */ = {
+			isa = PBXGroup;
+			children = (
+				EFAD6F616F5059F85C52497F /* ModelLibraryView.swift */,
+				75B59D8CD126CCDA3B270976 /* OnDeviceLibrary.swift */,
+			);
+			path = Local;
+			sourceTree = "<group>";
+		};
 		3C2A48E3913C28109A971674 /* Services */ = {
 			isa = PBXGroup;
 			children = (
@@ -172,6 +188,7 @@
 			isa = PBXGroup;
 			children = (
 				DF300EDCF4AE04AC8033AF54 /* GueeeKit */,
+				03574EA462BF86DF61C5E6A9 /* GueeeLocal */,
 			);
 			path = Packages;
 			sourceTree = "<group>";
@@ -285,6 +302,7 @@
 				6673D045C43D03B3C6AFD262 /* Common */,
 				E1B0442AAF4D58B5F8FBF922 /* Help */,
 				6D1C85BF936C267E0CD15BFB /* Inspector */,
+				27A80C10D3B32747B3E69E9C /* Local */,
 				B0AC150D974262F3E0E4A47D /* MCP */,
 				1542E5F43F61010A0DAF6623 /* Models */,
 				800E1DC14A43D404D5664877 /* Navigation */,
@@ -359,6 +377,7 @@
 				E81DE7225127544871B01D14 /* GueeeMCP */,
 				7F7B7D0F5865D3CA10A34BA4 /* GueeeTranscript */,
 				28789D6DF1E1DE4C368F6142 /* SwiftMath */,
+				EC82810A1AC60B6C99F62A2E /* GueeeLocal */,
 			);
 			productName = GUeeeChat;
 			productReference = BAA845F40BCF7C412A8A2F10 /* GUeeeChat.app */;
@@ -414,6 +433,7 @@
 			packageReferences = (
 				CFC072B70449306E557ACBDA /* XCRemoteSwiftPackageReference "SwiftMath" */,
 				DBDE210290321CC41EF4F0F0 /* XCLocalSwiftPackageReference "Packages/GueeeKit" */,
+				BA52A52F4CED63F9856A2B68 /* XCLocalSwiftPackageReference "Packages/GueeeLocal" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 497FD7220B7836B70E7D842C /* Products */;
@@ -473,9 +493,11 @@
 				CEC67C22AEECB175D379BD52 /* MCPSheets.swift in Sources */,
 				B2C137A68B51B36622E8AB79 /* MarkdownRenderer.swift in Sources */,
 				BEB607970E63CCD5D5E815FC /* MathRenderer.swift in Sources */,
+				C2A0C50142DB97B465DE7C19 /* ModelLibraryView.swift in Sources */,
 				51C829DA5278EDA14386142D /* ModelPickerSheet.swift in Sources */,
 				FDC764718172AE7DCCC2D34B /* ModelsListView.swift in Sources */,
 				E203B31BE3D8FEE40106F6E1 /* Navigator.swift in Sources */,
+				FBFC62F323E09D61F9E562A6 /* OnDeviceLibrary.swift in Sources */,
 				0E9091500E355594C63B860E /* PlainTextEditor.swift in Sources */,
 				1573914FAD099572131A85CC /* RecentlyDeletedView.swift in Sources */,
 				57CCED4E3FC8A9E1ED813B88 /* RootView.swift in Sources */,
@@ -720,6 +742,10 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		BA52A52F4CED63F9856A2B68 /* XCLocalSwiftPackageReference "Packages/GueeeLocal" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/GueeeLocal;
+		};
 		DBDE210290321CC41EF4F0F0 /* XCLocalSwiftPackageReference "Packages/GueeeKit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/GueeeKit;
@@ -758,6 +784,10 @@
 		E81DE7225127544871B01D14 /* GueeeMCP */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GueeeMCP;
+		};
+		EC82810A1AC60B6C99F62A2E /* GueeeLocal */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GueeeLocal;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

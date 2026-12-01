@@ -101,6 +101,14 @@ public struct ConnectionTester: Sendable {
         if options.testVision { kinds.append(.vision) }
         if options.testToolCalling { kinds.append(.toolCalling) }
         var steps = kinds.map { ConnectionTestStep(id: $0) }
+        if connection.isOnDevice {
+            for index in steps.indices {
+                steps[index].status = .skipped
+                steps[index].detail = "On-device models don't use a network connection."
+            }
+            publish(steps)
+            return
+        }
 
         func update(_ kind: ConnectionTestStep.Kind, _ change: (inout ConnectionTestStep) -> Void) {
             guard let index = steps.firstIndex(where: { $0.id == kind }) else { return }

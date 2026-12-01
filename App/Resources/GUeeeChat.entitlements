@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- An App Group is added with the Share Extension (plan M9), once a team is set. -->
+	<!-- On-device models: let the app use more of the device's memory (about 6 GB on a 12 GB
+	     iPhone) and map large model files. Both need the team's App ID to allow them. -->
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
+	<true/>
+	<!-- An App Group is added with the Share Extension, once a team is set. -->
 </dict>
 </plist>

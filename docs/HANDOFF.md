@@ -6,7 +6,8 @@ iOS 27.2 SDK) on 2026-11-30. This page lists what's verified, what isn't, and wh
 ## What's verified
 
 **Package.** `Packages/GueeeKit` builds and passes its tests on macOS (Swift 6 language mode,
-complete concurrency checking): **160 tests in 26 suites**.
+complete concurrency checking): **160 tests in 26 suites** at the first Mac build; 171 on Linux
+after the on-device work (below).
 
 | Module | Origin | Covered by tests |
 |---|---|---|
@@ -93,6 +94,42 @@ editors that keep straight quotes.
 - **Row cell types**: a row whose cell class changes (prose ↔ code while streaming) is reloaded
   instead of reconfigured; watch for "dequeued a different cell" crashes.
 - **ATS**: `NSAllowsArbitraryLoads` is on for self-hosted HTTP servers.
+
+## On-device models (written 2026-12-01, not compiled yet)
+
+Plan: `docs/ON-DEVICE-PLAN.md`. Phases 1–3 are written; nothing in `Packages/GueeeLocal` or
+`App/Local` has been compiled, because mlx-swift needs Swift tools 6.3 and Metal (the container
+has Swift 6.2 on Linux).
+
+**Verified on Linux** (`Packages/GueeeKit`, now 171 tests): the `.onDevice` API style, the
+provider registration hook, curl and connection test skipping on-device servers, thinking as
+chat-template variables (`ThinkingRequest.templateContext`), the model catalog and custom IDs,
+the memory-fit check, Hugging Face file selection (variant folders, LFS sizes), `config.json` and
+`generation_config.json` reading, and the chat-as-text rendering for Apple's model.
+
+**Not compiled:**
+
+| Area | Files | Notes |
+|---|---|---|
+| MLX provider and runtime | `Packages/GueeeLocal/Sources/GueeeLocal/MLXProvider.swift`, `MLXRuntime.swift` | Written against the mlx-swift-lm **3.32.3** release (checked in its source): `ModelContainer.prepare(input:)` / `generate(input:parameters:tools:)`, `Generation.chunk/.toolCall/.info`, `LLMModelFactory` / `VLMModelFactory` `loadContainer(from:using:)`, `#huggingFaceTokenizerLoader()`, `MLX.Memory.cacheLimit`. MLXLMCommon also defines `JSONValue`, `ToolCall`, `Message` and `ToolError`; the bridge qualifies them. |
+| Downloads and storage | `ModelDownloader.swift`, `LocalModelStore.swift` | Own downloader (Hugging Face tree API + `URLSessionDownloadTask`) into `Application Support/GUeeeChat/Models`, excluded from backup; resumes by skipping finished files. |
+| Apple's model | `AppleModelProvider.swift` | Foundation Models: `SystemLanguageModel.default.availability`, `LanguageModelSession(model:instructions:)` with a `String?`, `streamResponse(to:options:)` (cumulative snapshots → deltas). Check the initializer overload. |
+| App | `App/Local/OnDeviceLibrary.swift`, `App/Local/ModelLibraryView.swift`, edits in `AppModel`, `ModelsListView`, `RootView`, `Navigator`, `AddServerView`, `ServerEditorView`, `InspectorView`, `ChatView`, `HelpView` | "On This iPhone" server created at first launch; model library; memory badges; stop on background. |
+| Entitlements | `App/Resources/GUeeeChat.entitlements` | `increased-memory-limit` and `extended-virtual-addressing`: enable both for the App ID in the developer account. |
+
+**Check first on the Mac:**
+1. `cd Packages/GueeeLocal && swift test` (unit tests for the request mapping), then
+   `GUEEE_LOCAL_INTEGRATION=1 swift test` downloads Qwen3.5 0.8B and chats with it.
+2. Build the app. MLX doesn't run in the iOS Simulator, so on-device chat needs the iPhone; the
+   rest of the app (and the server smoke test) still runs in the simulator.
+3. On the iPhone 17 Pro Max: download Qwen3.5 4B, chat (thinking on and off, stop), check tok/s
+   in the footer; images with Qwen3.5 2B; an MCP tool with LFM2.5; Qwen3.5 9B should be refused
+   by the memory check; leave the app mid-reply (Stopped, Continue works); delete a model;
+   Apple's model with Apple Intelligence on and off.
+
+**Catalog notes:** sizes come from Hugging Face (Dec 2026). Gemma 4 E4B (5.15 GB) and Qwen3.5 9B
+(5.95 GB) are listed but marked too big for a 12 GB iPhone's ~6 GB app limit. LFM3 is left out:
+mlx-swift-lm 3.32.3 doesn't support it (its `main` branch does).
 
 ## Not built yet (from the plan)
 

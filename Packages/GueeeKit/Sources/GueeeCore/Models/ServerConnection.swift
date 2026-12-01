@@ -98,6 +98,17 @@ public struct ServerConnection: Identifiable, Codable, Sendable, Hashable {
         ServerConnection(name: name, baseURL: baseURL)
     }
 
+    /// Placeholder address of the built-in on-device "server".
+    public static let onDeviceBaseURL = URL(string: "gueee-device://local")!
+
+    /// The built-in "server" for models that run on this device.
+    public static func onDevice(name: String = "On This iPhone") -> ServerConnection {
+        ServerConnection(name: name, apiStyle: .onDevice, baseURL: onDeviceBaseURL, apiPrefix: "", requestTimeout: 3600)
+    }
+
+    /// Models run on this device; there's no address, key or HTTP.
+    public var isOnDevice: Bool { apiStyle == .onDevice }
+
     /// OpenAI's own API, which takes `max_completion_tokens` and rejects fields it doesn't know.
     public var isOpenAI: Bool { baseURL.host?.lowercased() == "api.openai.com" }
 
@@ -114,6 +125,7 @@ public struct ServerConnection: Identifiable, Codable, Sendable, Hashable {
 
     /// Host and port for display, e.g. `127.0.0.1:8080`.
     public var hostDescription: String {
+        if isOnDevice { return "this device" }
         let host = baseURL.host ?? baseURL.absoluteString
         if let port = baseURL.port { return "\(host):\(port)" }
         return host

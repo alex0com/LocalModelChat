@@ -6,6 +6,8 @@ import SwiftUI
 struct AddServerView: View {
     /// Called with the saved server and the chosen model (`nil` if the user saved without one).
     let onFinish: (ServerConnection, String?) -> Void
+    /// Opens the on-device model library instead.
+    var onOnDevice: (() -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -22,6 +24,23 @@ struct AddServerView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Form {
+                if let onOnDevice {
+                    Section {
+                        Button(action: onOnDevice) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(UIDevice.current.userInterfaceIdiom == .pad ? "Run Models on This iPad" : "Run Models on This iPhone")
+                                        .foregroundStyle(.primary)
+                                    Text("Download an open model, or use Apple's built-in model. Works offline.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                            }
+                        }
+                    }
+                }
                 Section {
                     TextField("192.168.1.20:8000/v1", text: $address)
                         .textContentType(.URL)

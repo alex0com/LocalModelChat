@@ -33,7 +33,8 @@ struct RootView: View {
     }
 
     private func restore(_ navigator: Navigator) {
-        if app.connections.isEmpty {
+        // First launch: nothing set up yet (the built-in on-device server doesn't count).
+        if app.networkConnections.isEmpty && app.workspaces.isEmpty {
             navigator.sheet = .addServer
             return
         }
@@ -113,22 +114,36 @@ private struct SplitView: View {
         }
     }
 
+    private var modelLibrary: some View {
+        ModelLibraryView { modelID in
+            guard let device = app.onDeviceConnection else { return }
+            navigator.dismissSheet { navigator.openModel(connectionID: device.id, modelID: modelID) }
+        }
+    }
+
     @ViewBuilder
     private func sheetContent(_ sheet: Navigator.Sheet) -> some View {
         switch sheet {
         case .settings:
             SettingsView(navigator: navigator)
         case .addServer:
-            AddServerView { connection, modelID in
+            AddServerView(onFinish: { connection, modelID in
                 navigator.dismissSheet {
                     if let modelID { navigator.openModel(connectionID: connection.id, modelID: modelID, newChat: true) }
                 }
-            }
-            .interactiveDismissDisabled(app.connections.isEmpty)
+            }, onOnDevice: {
+                navigator.dismissSheet { navigator.sheet = .modelLibrary }
+            })
         case .editServer(let id):
             NavigationStack {
                 ServerEditorView(connectionID: id)
             }
+        case .modelLibrary:
+            modelLibrary
+        case .addModel(let connectionID) where app.connection(connectionID)?.isOnDevice == true:
+            modelLibrary
+        case .otherModel(let connectionID) where app.connection(connectionID)?.isOnDevice == true:
+            modelLibrary
         case .addModel(let connectionID), .otherModel(let connectionID):
             ModelPickerSheet(connectionID: connectionID, title: "Add Model", actionLabel: "Open") { modelID in
                 navigator.dismissSheet { navigator.openModel(connectionID: connectionID, modelID: modelID) }

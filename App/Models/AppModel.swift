@@ -1,4 +1,5 @@
 import GueeeCore
+import GueeeLocal
 import GueeeMCP
 import Observation
 import SwiftUI
@@ -33,6 +34,8 @@ final class AppModel {
     let settingsStore = SettingsStore()
     let mcpHost: MCPHost
     let interactions = InteractionCenter()
+    /// Models that run on this device (MLX and Apple's model).
+    let onDevice = OnDeviceLibrary()
     @ObservationIgnored private let mcpBridge: MCPDelegateBridge
 
     private(set) var connections: [ServerConnection] = []
@@ -66,6 +69,7 @@ final class AppModel {
         mcpHost = MCPHost(secrets: secrets, delegate: bridge)
         bridge.app = self
         Haptics.isEnabled = settingsStore.settings.haptics
+        OnDeviceProvider.register()
         Task { await load() }
     }
 
@@ -79,6 +83,7 @@ final class AppModel {
         } catch {
             startupError = error.localizedDescription
         }
+        await ensureOnDeviceConnection()
         await mcpHost.setHandshakeTimeout(settings.mcpHandshakeTimeoutSeconds)
         await mcpHost.update(servers: mcpServers)
         observeMCP()
@@ -111,6 +116,11 @@ final class AppModel {
         case .background:
             pollTask?.cancel()
             pollTask = nil
+            // iOS doesn't let apps use the GPU in the background, so on-device replies stop
+            // here; the reply shows as stopped, with Continue and Retry.
+            for model in workspaceModels.values where model.connection.isOnDevice {
+                model.stopAllGenerations()
+            }
             BackgroundActivity.shared.appMovedToBackground()
         default:
             break
@@ -153,6 +163,54 @@ final class AppModel {
         servers[connectionID] ?? ServerState()
     }
 
+    // MARK: On-device models
+
+    /// The built-in "server" for models that run on this device.
+    var onDeviceConnection: ServerConnection? {
+        connections.first(where: \.isOnDevice)
+    }
+
+    /// Servers in list order: this device first, then the servers the user added.
+    var orderedConnections: [ServerConnection] {
+        connections.filter(\.isOnDevice) + networkConnections
+    }
+
+    /// Network servers the user added (not the built-in on-device one).
+    var networkConnections: [ServerConnection] {
+        connections.filter { !$0.isOnDevice }
+    }
+
+    var isGeneratingOnDevice: Bool {
+        workspaceModels.values.contains { model in
+            model.connection.isOnDevice && model.controllers.values.contains(where: \.isGenerating)
+        }
+    }
+
+    /// Creates the on-device server the first time the app runs.
+    private func ensureOnDeviceConnection() async {
+        guard onDeviceConnection == nil else { return }
+        let name = UIDevice.current.userInterfaceIdiom == .pad ? "On This iPad" : "On This iPhone"
+        let connection = ServerConnection.onDevice(name: name)
+        try? await database.save(connection)
+        connections.insert(connection, at: 0)
+    }
+
+    /// Opens a downloaded model and, the first time, reads its thinking switch from the chat
+    /// template that came with it.
+    private func prepareOnDeviceWorkspace(_ workspace: Workspace) {
+        guard workspace.thinkingTemplate == nil, workspace.modelID != LocalModelCatalog.appleModelID,
+              connection(workspace.connectionID)?.isOnDevice == true else { return }
+        Task {
+            guard let template = await onDevice.thinkingTemplate(for: workspace.modelID) else { return }
+            if let model = workspaceModels[workspace.id] {
+                model.updateWorkspace { $0.thinkingTemplate = template }
+            } else if var stored = self.workspace(workspace.id) {
+                stored.thinkingTemplate = template
+                await saveWorkspace(stored)
+            }
+        }
+    }
+
     // MARK: Connections (servers)
 
     func connection(_ id: UUID) -> ServerConnection? {
@@ -187,6 +245,7 @@ final class AppModel {
 
     /// Deletes a server with all its models' chats (permanently).
     func deleteConnection(_ connection: ServerConnection) async {
+        guard !connection.isOnDevice else { return }
         for workspace in workspaces where workspace.connectionID == connection.id {
             workspaceModels.removeValue(forKey: workspace.id)?.stop()
         }
@@ -219,6 +278,7 @@ final class AppModel {
         do {
             let workspace = try await database.openWorkspace(connectionID: connectionID, modelID: modelID)
             replaceWorkspace(workspace)
+            prepareOnDeviceWorkspace(workspace)
             return workspace
         } catch {
             showError("Couldn't open \(ModelNameFormatter.shortName(modelID)): \(error.localizedDescription)")

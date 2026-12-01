@@ -82,6 +82,8 @@ public enum CurlRenderer {
         settings: EffectiveSettings,
         revealKey: Bool = false
     ) -> [CurlExample] {
+        // On-device models aren't reached over HTTP.
+        if connection.isOnDevice { return [] }
         let effectiveKey = apiKey ?? (connection.requiresAPIKey ? "KEY" : nil)
         let provider = ProviderFactory.make(connection: connection, apiKey: effectiveKey)
         var examples: [CurlExample] = []

@@ -1,4 +1,5 @@
 import GueeeCore
+import GueeeLocal
 import GueeeMCP
 import SwiftUI
 
@@ -121,12 +122,42 @@ struct InspectorView: View {
                         .lineLimit(1)
                 }
             }
-            NavigationLink("Server Settings") {
-                ServerEditorView(connectionID: workspace.connection.id)
+            if workspace.connection.isOnDevice {
+                onDeviceRows
+            } else {
+                NavigationLink("Server Settings") {
+                    ServerEditorView(connectionID: workspace.connection.id)
+                }
+                Button("Check Server", systemImage: "arrow.clockwise") {
+                    Task { await workspace.refreshStatus() }
+                }
             }
-            Button("Check Server", systemImage: "arrow.clockwise") {
-                Task { await workspace.refreshStatus() }
+        }
+    }
+
+    /// Memory and the loaded model, for models that run on this device.
+    @ViewBuilder
+    private var onDeviceRows: some View {
+        let library = app.onDevice
+        let modelID = workspace.workspace.modelID
+        if let installed = library.installedModel(modelID) {
+            LabeledContent("Size", value: OnDeviceLibrary.bytes(installed.bytes))
+            LabeledContent("Memory") {
+                switch library.runtimeState {
+                case .loaded(let id) where id == modelID: Text("Loaded")
+                case .loading(let id, _) where id == modelID: Text("Loading…")
+                default: Text("Loads with the next message")
+                }
             }
+            if library.activeModelID == modelID {
+                Button("Free Memory", systemImage: "memorychip") {
+                    Task { await library.unload() }
+                }
+            }
+        }
+        LabeledContent("Available Memory", value: OnDeviceLibrary.bytes(library.availableMemory))
+        NavigationLink("Default Settings for This Device") {
+            ServerEditorView(connectionID: workspace.connection.id)
         }
     }
 

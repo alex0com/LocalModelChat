@@ -49,6 +49,14 @@ final class WorkspaceModel {
         markOpened()
     }
 
+    /// Stops every running reply in this workspace (on-device models when the app leaves the
+    /// screen).
+    func stopAllGenerations() {
+        for controller in controllers.values where controller.isGenerating {
+            controller.stop()
+        }
+    }
+
     func stop() {
         statusTask?.cancel()
         statusTask = nil
