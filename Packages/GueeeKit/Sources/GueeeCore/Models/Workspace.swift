@@ -22,21 +22,25 @@ public struct SettingsOverrides: Codable, Sendable, Hashable {
     public var thinking: String?
     public var systemPrompt: String?
     public var extraBodyJSON: String?
+    /// Image model options (size, quality…); unset fields inherit.
+    public var image: ImageOptions?
 
     public init(
         sampling: SamplingSettings = SamplingSettings(),
         thinking: String? = nil,
         systemPrompt: String? = nil,
-        extraBodyJSON: String? = nil
+        extraBodyJSON: String? = nil,
+        image: ImageOptions? = nil
     ) {
         self.sampling = sampling
         self.thinking = thinking
         self.systemPrompt = systemPrompt
         self.extraBodyJSON = extraBodyJSON
+        self.image = image
     }
 
     public var isEmpty: Bool {
-        sampling.isEmpty && thinking == nil && systemPrompt == nil && extraBodyJSON == nil
+        sampling.isEmpty && thinking == nil && systemPrompt == nil && extraBodyJSON == nil && (image ?? ImageOptions()) == ImageOptions()
     }
 }
 
@@ -55,6 +59,9 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
     /// "This Model" settings: overrides for this model on this server.
     public var overrides: SettingsOverrides
     public var tools: ToolSelection
+    /// Whether this model answers through the Images API: `true` image model, `false` chat model,
+    /// `nil` decided from the server's model list and the model's name.
+    public var imageModel: Bool?
     /// Shown in the Models list. Removing a model from the list hides its workspace (its chats go
     /// to Recently Deleted); recovering a chat or adding the model again shows it again.
     public var isListed: Bool
@@ -72,6 +79,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
         thinkingTemplate: TemplateThinking? = nil,
         overrides: SettingsOverrides = SettingsOverrides(),
         tools: ToolSelection = ToolSelection(),
+        imageModel: Bool? = nil,
         isListed: Bool = true,
         lastConversationID: UUID? = nil,
         sortIndex: Int = 0,
@@ -85,6 +93,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
         self.thinkingTemplate = thinkingTemplate
         self.overrides = overrides
         self.tools = tools
+        self.imageModel = imageModel
         self.isListed = isListed
         self.lastConversationID = lastConversationID
         self.sortIndex = sortIndex

@@ -5,8 +5,11 @@ import XCTest
 ///
 /// Start the mock server first, and uninstall the app so it starts without servers:
 ///
-///     python3 Tools/MockServer/mock_server.py --port 8080 --vision --tps 80
+///     python3 Tools/MockServer/mock_server.py --port 8080 --vision --image-model mock-image --tps 80
 ///     xcrun simctl uninstall booted local.gueee.GUeeeChat
+///
+/// Each flow starts from the first-launch screen, so run one test per fresh install
+/// (`-only-testing:GUeeeChatUITests/SmokeTests/testImageModel` for the image flow).
 @MainActor
 final class SmokeTests: XCTestCase {
     private var app: XCUIApplication!
@@ -136,6 +139,61 @@ final class SmokeTests: XCTestCase {
 
     /// A real server, given as `TEST_RUNNER_SERVER_ADDRESS=host:port/v1` to xcodebuild: add it,
     /// open its first model and get one reply.
+    /// An image model: make an image, edit it with a follow-up, edit it from its menu, the
+    /// inspector's Image section, and Save to Files.
+    func testImageModel() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["SERVER_ADDRESS"]?.isEmpty == false, "Runs against the mock server only")
+        try XCTSkipUnless(app.textFields["192.168.1.20:8000/v1"].waitForExistence(timeout: 10), "Needs a fresh install: uninstall the app and run this test alone")
+        addServer("127.0.0.1:8080", model: "mock-image")
+        XCTAssertTrue(element(labelContaining: "Image model").waitForExistence(timeout: 10), "The message box should say it's an image model")
+
+        // A new image from the prompt (the mock makes red PNGs).
+        send("A red square")
+        let first = element(labelContaining: "Image a-red-square.png")
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "The generated image should appear")
+        snapshot("image-generated")
+
+        // A follow-up edits the last image (the mock makes blue PNGs for edits).
+        send("Now make it blue")
+        XCTAssertTrue(element(labelContaining: "Image now-make-it-blue.png").waitForExistence(timeout: 20), "The follow-up should edit the image")
+        snapshot("image-edited")
+
+        // The viewer.
+        first.tap()
+        XCTAssertTrue(app.navigationBars["a-red-square.png"].waitForExistence(timeout: 5), "Tapping an image should open the viewer")
+        snapshot("image-viewer")
+        app.navigationBars["a-red-square.png"].buttons["Done"].tap()
+
+        // Edit This Image attaches it to the next message.
+        first.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Edit This Image"].waitForExistence(timeout: 5), "The image menu should offer Edit This Image")
+        snapshot("image-menu")
+        app.buttons["Edit This Image"].tap()
+        XCTAssertTrue(app.buttons["a-red-square.png"].waitForExistence(timeout: 5), "The image should be attached to the message box")
+        send("Make it green")
+        XCTAssertTrue(element(labelContaining: "Image make-it-green.png").waitForExistence(timeout: 20))
+
+        // The inspector shows the Image section and what the request sends.
+        openInspector()
+        XCTAssertTrue(element(labelContaining: "Makes Images").exists, "The inspector should show the image model's badges")
+        let sends = element(labelContaining: "POST /images/generations")
+        for _ in 0..<4 where !sends.exists { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+        XCTAssertTrue(sends.exists, "The inspector should list what an image request sends")
+        XCTAssertTrue(element(labelContaining: "size 1024x1024").exists, "The default size is always sent")
+        snapshot("image-inspector")
+        closeInspector()
+
+        // Save to Files.
+        first.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Save to Files"].waitForExistence(timeout: 5))
+        app.buttons["Save to Files"].tap()
+        let save = app.buttons.matching(NSPredicate(format: "label == 'Save' OR label == 'Move'")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "The Files exporter should open")
+        snapshot("image-save")
+        save.tap()
+        XCTAssertTrue(element(labelContaining: "Saved a-red-square").waitForExistence(timeout: 10), "Saving should confirm")
+    }
+
     func testRealServer() throws {
         let address = try XCTUnwrap(ProcessInfo.processInfo.environment["SERVER_ADDRESS"].flatMap { $0.isEmpty ? nil : $0 },
                                     "Set TEST_RUNNER_SERVER_ADDRESS to run this test")
@@ -196,7 +254,7 @@ final class SmokeTests: XCTestCase {
     /// A sheet on iPhone (expanded to full height), a column on iPad.
     private func openInspector() {
         app.buttons["Chat Settings"].firstMatch.tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chat Template'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model Type'")).firstMatch.waitForExistence(timeout: 5))
         if app.navigationBars["Settings"].exists { app.navigationBars["Settings"].swipeUp() }
     }
 

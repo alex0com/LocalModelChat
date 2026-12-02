@@ -47,6 +47,8 @@ public struct EffectiveSettings: Sendable, Hashable {
     public var systemPrompt: String?
     public var systemPromptSource: SettingSource?
     public var extraBody: JSONValue?
+    /// Image model options: chat → model → defaults.
+    public var image: ImageOptions = .defaults
 
     public init(
         sampling: [SamplingKey: ResolvedValue] = [:],
@@ -156,6 +158,9 @@ public struct SettingsResolver: Sendable {
             }
         }
         result.extraBody = extra
+
+        // Image options: chat → model → defaults, field by field.
+        result.image = (chat.image ?? ImageOptions()).merged(over: (workspace.image ?? ImageOptions()).merged(over: .defaults))
         return result
     }
 }

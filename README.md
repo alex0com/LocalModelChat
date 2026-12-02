@@ -51,6 +51,19 @@ switches thinking (`enable_thinking`, `thinking`, `reasoning_effort`, `thinking_
 reasoning tag itself. Thinking then offers those options and sends them in
 `chat_template_kwargs`. Nothing else is taken from the template.
 
+## Image models
+
+Models served through the **OpenAI Images API** (`/images/generations` and `/images/edits`)
+make images instead of text: OpenAI's gpt-image, image models on OpenRouter, and local
+OpenAI-compatible image servers. Each message is a prompt and the reply is the image. Attach a
+photo to edit it; a follow-up without one edits the last image ("now make it blue").
+
+A model counts as an image model when its server says so in `/v1/models` (capabilities or output
+types), or else by its name (gpt-image, DALL·E, Qwen-Image, FLUX, Stable Diffusion, SDXL,
+HiDream, Z-Image). **Model Type** in the chat settings overrides the guess. The chat settings set
+size, quality, number of images and seed for a chat or a model. Images open full screen and can be
+copied, saved to Photos or Files, shared, or attached for another edit.
+
 ## Models on this device
 
 GUeeeChat can also run models on the iPhone or iPad itself, under **On This iPhone**:
@@ -106,12 +119,17 @@ Some tests start the mock servers in `Tools/MockServer` and `Tools/MockMCP` (Pyt
 server also lets you try the app without a model; the iOS Simulator reaches the Mac's `127.0.0.1`:
 
 ```sh
-python3 Tools/MockServer/mock_server.py --port 8080 --vision --tps 80
+python3 Tools/MockServer/mock_server.py --port 8080 --vision --image-model mock-image --tps 80
 ```
 
+`--image-model` adds an image model to the list: it answers the Images API with solid-color PNGs
+(red for new images, blue for edits).
+
 The `GUeeeChatUITests` target walks the app against that mock server: add the server, chat,
-thinking, text attachments and the chat settings. It starts from a fresh install, so uninstall the
-app first. Pass a server address to run the same flow against a real server instead:
+thinking, text attachments and the chat settings (`testAddServerChatAndAttachments`), and an image
+model: make, edit, view and save images (`testImageModel`). Each test starts from a fresh install,
+so uninstall the app before each one. Pass a server address to run the chat flow against a real
+server instead:
 
 ```sh
 xcrun simctl uninstall <simulator-id> local.gueee.GUeeeChat
@@ -129,7 +147,7 @@ xcodebuild -project GUeeeChat.xcodeproj -scheme GUeeeChat \
 | `Packages/GueeeLocal/` | On-device models: MLX and Apple's model (Apple platforms only) |
 | `Config/` | Build settings (`.xcconfig` files) |
 | `Tools/` | Icon script, mock servers |
-| `docs/` | Plans (`PLAN.md`, `ON-DEVICE-PLAN.md`) and handoff notes (`HANDOFF.md`) |
+| `docs/` | Plans (`PLAN.md`, `ON-DEVICE-PLAN.md`, `IMAGE-MODELS-PLAN.md`) and handoff notes (`HANDOFF.md`) |
 
 ## Acknowledgements
 

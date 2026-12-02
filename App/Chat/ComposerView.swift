@@ -71,8 +71,13 @@ struct ComposerView: View {
                 sendButtons
             }
             HStack(spacing: 10) {
-                thinkingMenu
-                toolsIndicator
+                if workspace.imageModel == nil {
+                    thinkingMenu
+                    toolsIndicator
+                } else {
+                    Label("Image model", systemImage: "photo.badge.plus")
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 let usage = controller.contextUsage
                 if usage.used > 0 || usage.total != nil {
@@ -133,29 +138,51 @@ struct ComposerView: View {
     // MARK: Pieces
 
     private var placeholder: String {
+        if let imageModel = workspace.imageModel {
+            if controller.isGenerating { return "Next prompt, sent when this image is done…" }
+            return imageModel.canEdit ? "Describe an image, or attach one to edit it" : "Describe an image"
+        }
         if controller.isGenerating { return "Add a message for the next step…" }
         return "Message \(workspace.displayName)"
+    }
+
+    /// Images can be attached: the model sees them, or edits them (image models).
+    private var acceptsImages: Bool {
+        workspace.imageModel?.canEdit ?? workspace.supportsVision
+    }
+
+    /// Sends, unless an image is attached to an image model that can't edit.
+    private func send() {
+        if let imageModel = workspace.imageModel, !imageModel.canEdit, controller.draft.attachments.contains(where: \.isImage) {
+            app.showError("\(workspace.displayName) makes new images but can't edit them. Remove the image to make one from the prompt.")
+            return
+        }
+        controller.send()
     }
 
     private var addMenu: some View {
         Menu {
             Button("Photo Library", systemImage: "photo.on.rectangle") { showPhotos = true }
-                .disabled(!workspace.supportsVision)
+                .disabled(!acceptsImages)
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button("Camera", systemImage: "camera") { showCamera = true }
-                    .disabled(!workspace.supportsVision)
+                    .disabled(!acceptsImages)
             }
             Button("Files", systemImage: "folder") { showFiles = true }
             if UIPasteboard.general.hasImages {
                 Button("Paste Image", systemImage: "doc.on.clipboard") { pasteImages() }
-                    .disabled(!workspace.supportsVision)
+                    .disabled(!acceptsImages)
             }
             if hasMCP {
                 Divider()
                 Button("MCP Prompt…", systemImage: "text.bubble") { showPrompts = true }
                 Button("MCP Resource…", systemImage: "shippingbox") { showResources = true }
             }
-            if !workspace.supportsVision {
+            if let imageModel = workspace.imageModel {
+                Section {
+                    Text(imageModel.canEdit ? "Attach an image to edit it." : "\(workspace.displayName) makes new images but can't edit them.")
+                }
+            } else if !workspace.supportsVision {
                 Section {
                     Text("\(workspace.displayName) doesn't take images.")
                 }
@@ -174,7 +201,7 @@ struct ComposerView: View {
         if controller.isGenerating {
             if controller.canSend {
                 Button {
-                    controller.send()
+                    send()
                 } label: {
                     Image(systemName: "text.badge.plus")
                         .font(.title3)
@@ -193,7 +220,7 @@ struct ComposerView: View {
             .accessibilityLabel("Stop")
         } else {
             Button {
-                controller.send()
+                send()
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 32))
@@ -273,11 +300,11 @@ struct ComposerView: View {
         let sendsOnReturn = app.settings.sendKey == .enter
         if sendsOnReturn {
             if press.modifiers.contains(.shift) || press.modifiers.contains(.option) { return .ignored }
-            if controller.canSend { controller.send() }
+            if controller.canSend { send() }
             return .handled
         }
         if press.modifiers.contains(.command) {
-            if controller.canSend { controller.send() }
+            if controller.canSend { send() }
             return .handled
         }
         return .ignored

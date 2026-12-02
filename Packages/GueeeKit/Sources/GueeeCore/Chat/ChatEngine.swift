@@ -87,6 +87,8 @@ public struct GenerationRequest: Sendable {
     public var supportsVision: Bool
     public var tools: [ToolDefinition]
     public var options: GenerationOptions
+    /// Set for image models: the reply comes from the Images API instead of chat.
+    public var imageModel: ImageModelSupport?
 
     public init(
         mode: Mode,
@@ -99,7 +101,8 @@ public struct GenerationRequest: Sendable {
         settings: EffectiveSettings,
         supportsVision: Bool,
         tools: [ToolDefinition] = [],
-        options: GenerationOptions = GenerationOptions()
+        options: GenerationOptions = GenerationOptions(),
+        imageModel: ImageModelSupport? = nil
     ) {
         self.mode = mode
         self.workspaceID = workspaceID
@@ -112,6 +115,7 @@ public struct GenerationRequest: Sendable {
         self.supportsVision = supportsVision
         self.tools = tools
         self.options = options
+        self.imageModel = imageModel
     }
 }
 
@@ -137,6 +141,7 @@ public actor ChatEngine {
     private let toolRouter: ToolRouter
     private let delegate: AgenticDelegate
     private let makeProvider: @Sendable (ServerConnection, String?) -> InferenceProvider
+    private let makeImageClient: @Sendable (ServerConnection, String?) -> ImageGenerating
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var tokens: [UUID: UUID] = [:]
 
@@ -144,12 +149,14 @@ public actor ChatEngine {
         store: GenerationStore,
         toolRouter: ToolRouter = ToolRouter(),
         delegate: AgenticDelegate,
-        makeProvider: @escaping @Sendable (ServerConnection, String?) -> InferenceProvider = { ProviderFactory.make(connection: $0, apiKey: $1) }
+        makeProvider: @escaping @Sendable (ServerConnection, String?) -> InferenceProvider = { ProviderFactory.make(connection: $0, apiKey: $1) },
+        makeImageClient: @escaping @Sendable (ServerConnection, String?) -> ImageGenerating = { ImageGenerationClient(connection: $0, apiKey: $1) }
     ) {
         self.store = store
         self.toolRouter = toolRouter
         self.delegate = delegate
         self.makeProvider = makeProvider
+        self.makeImageClient = makeImageClient
     }
 
     public func isRunning(conversationID: UUID) -> Bool {
@@ -179,6 +186,7 @@ public actor ChatEngine {
             toolRouter: toolRouter,
             delegate: delegate,
             provider: makeProvider(request.connection, request.apiKey),
+            imageClient: makeImageClient(request.connection, request.apiKey),
             emit: { continuation.yield($0) }
         )
         let task = Task {
@@ -237,9 +245,13 @@ struct GenerationRun: Sendable {
     let toolRouter: ToolRouter
     let delegate: AgenticDelegate
     let provider: InferenceProvider
+    let imageClient: ImageGenerating
     let emit: @Sendable (ChatEvent) -> Void
 
     func run() async -> InferenceError? {
+        if let imageModel = request.imageModel {
+            return await runImageGeneration(imageModel)
+        }
         var tree = MessageTree(request.messages)
         var conversation = request.conversation
         let workspaceID = request.workspaceID

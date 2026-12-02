@@ -24,6 +24,12 @@ final class ChatPresentation {
     var viewingAttachment: SentAttachment?
     /// An image or PDF attachment written to a file, open in Quick Look.
     var quickLookURL: URL?
+    /// An image open in the full-screen viewer.
+    var viewingImage: SentAttachment?
+    /// An image being saved with the Files exporter.
+    var imageExport: Attachment?
+    /// A file (an image) in the share sheet.
+    var shareFileURL: URL?
 }
 
 /// A text attachment of a sent message.
@@ -370,7 +376,8 @@ final class TranscriptViewController: UIViewController, TranscriptSink, UICollec
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         guard let indexPath = indexPaths.first, let rowID = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[rowID] else { return nil }
         switch row.kind {
-        case .notice:
+        case .notice, .images:
+            // Images have their own menu (Copy, Save, Share, Edit) on each image.
             return nil
         default:
             break
@@ -516,13 +523,37 @@ extension TranscriptViewController {
                 Haptics.success()
             })
         }
-        if attachment.kind == .image, let data = attachment.data, let image = UIImage(data: data) {
-            actions.append(UIAction(title: "Copy Image", image: UIImage(systemName: "photo.on.rectangle")) { _ in
-                UIPasteboard.general.image = image
-                Haptics.success()
-            })
+        if attachment.kind == .image, attachment.data != nil {
+            let images = imageActions
+            actions += [
+                UIAction(title: "Copy Image", image: UIImage(systemName: "doc.on.doc")) { _ in images.copy(attachment) },
+                UIAction(title: "Save to Photos", image: UIImage(systemName: "photo.badge.arrow.down")) { _ in images.saveToPhotos(attachment) },
+                UIAction(title: "Save to Files", image: UIImage(systemName: "folder")) { _ in images.saveToFiles(attachment) },
+                UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { _ in images.share(attachment) },
+            ]
+            if canEditImages {
+                actions.append(UIAction(title: "Edit This Image", image: UIImage(systemName: "wand.and.stars")) { _ in images.edit(attachment) })
+            }
         }
         return actions
+    }
+
+    // MARK: Images
+
+    func imageAttachment(messageID: UUID, attachmentID: UUID) -> Attachment? {
+        attachment(messageID: messageID, attachmentID: attachmentID).flatMap { $0.isImage ? $0 : nil }
+    }
+
+    func viewImage(messageID: UUID, attachmentID: UUID) {
+        guard let image = imageAttachment(messageID: messageID, attachmentID: attachmentID) else { return }
+        presentation.viewingImage = SentAttachment(messageID: messageID, attachment: image)
+    }
+
+    /// The model edits images (image models only): "Edit This Image" attaches one to the message box.
+    var canEditImages: Bool { ImageActions.canEdit(workspace) }
+
+    var imageActions: ImageActions {
+        ImageActions.make(workspace: workspace, controller: controller, presentation: presentation)
     }
 
     private func attachment(messageID: UUID, attachmentID: UUID) -> Attachment? {

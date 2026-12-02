@@ -296,7 +296,9 @@ struct ModelRow: View {
                 }
             }
             Spacer(minLength: 8)
-            if model.supportsVision == true {
+            if ImageModelSupport.resolve(model: model, override: nil, modelID: model.id) != nil {
+                Image(systemName: "photo.badge.plus").foregroundStyle(.secondary).accessibilityLabel("Image model")
+            } else if model.supportsVision == true {
                 Image(systemName: "eye").foregroundStyle(.secondary).accessibilityLabel("Vision")
             }
             if let context = model.contextLength {

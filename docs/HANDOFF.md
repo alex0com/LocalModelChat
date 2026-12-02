@@ -131,6 +131,42 @@ the memory-fit check, Hugging Face file selection (variant folders, LFS sizes), 
 (5.95 GB) are listed but marked too big for a 12 GB iPhone's ~6 GB app limit. LFM3 is left out:
 mlx-swift-lm 3.32.3 doesn't support it (its `main` branch does).
 
+## Image models (written 2026-12-02, app part not compiled yet)
+
+Ported from goooeee `dff5fbb` (image models) and `8468423` (its help text). Decided with the
+owner: servers only (no Image Playground: on iOS 27 it's only a system sheet) and no on-device
+image generation. Plan: `docs/IMAGE-MODELS-PLAN.md`.
+
+**Verified on Linux** (`Packages/GueeeKit`, now **193 tests in 33 suites**): `ImageOptions`
+layering (chat → model → defaults, 1024x1024 always sent), `ImageModelSupport.resolve` (model
+switch → server capabilities → name patterns; never on-device), the model list's
+`capabilities.chat/image_generation/image_edit` and `architecture.output_modalities`,
+`/images/generations` JSON and `/images/edits` multipart bodies, base64/data-URL/link responses,
+errors, file names from the prompt, prompt building (attached images are edited, else the last
+image when follow-ups edit), the engine (titles from the prompt, failures on the reply), chat
+models seeing earlier images by name, curl `-F` rendering, the connection tester's image step, and
+the transcript's `.images` row and "Generating image…" notice. The mock server's
+`--image-model` is covered by two integration tests.
+
+**Differences from goooeee:** gueee has no model profiles, so the built-in "Image models"
+profile's name patterns are a constant (`ImageModelSupport.namePatterns`), and
+`Workspace.imageModel: Bool?` (chat settings → **Model Type**: Automatic / Image Model / Chat
+Model) replaces a custom profile. There's no Continue, so its image-model refusal isn't ported.
+
+**Not compiled (app):**
+
+| Area | Files |
+|---|---|
+| Image row, viewer, actions | `App/Transcript/ImageViews.swift` (new): `ImagesRow` (SwiftUI cell, thumbnails cached), `ImageViewer` (full screen, `UIScrollView` zoom), `ImageActions` (Copy, Save to Photos with add-only access, Save to Files via `fileExporter`, Share, Edit This Image), `DataFileDocument` |
+| Wiring | `TranscriptRows` (`.images`), `TranscriptViewController` (image menus; the cell's own context menu is off for image rows so the SwiftUI menu shows), `ChatView` (viewer, share sheet, exporter), `ChatController` (`imageModel` in options and request; no tools), `WorkspaceModel.imageModel` / `detectedImageModel` |
+| Composer | Placeholder, "Image model" label instead of Thinking and tools, photos allowed for models that edit, error when attaching to a model that can't edit |
+| Inspector | Badges, **Model Type** picker, **Image** section (size presets + custom, quality, count, seed, follow-ups), **Next Request Sends** for images; sampling, thinking, tools and context are hidden for image models |
+| Elsewhere | Photo badge in model rows (`AddServerView.ModelRow`), Help → Image Models |
+| UI test | `SmokeTests.testImageModel`: make, follow-up edit, viewer, Edit This Image, inspector, Save to Files. Needs its own fresh install and the mock server with `--image-model mock-image`. The Files exporter's button title ("Save"/"Move") may need adjusting. |
+
+**Check first on the Mac:** build; run `testImageModel`; then a real image model (OpenAI
+`gpt-image-1` with a key, or an OpenRouter image model) and Save to Photos on a device.
+
 ## Not built yet (from the plan)
 
 Live Activity, `BGContinuedProcessingTask`, Share Extension (and with it the App Group), App

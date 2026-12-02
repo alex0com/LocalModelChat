@@ -107,6 +107,27 @@ final class WorkspaceModel {
         connection.supportsTools ?? true
     }
 
+    /// Set when the model makes images (the Images API) instead of chatting: this model's switch,
+    /// then what the server's model list says, then the name. Never for on-device models.
+    var imageModel: ImageModelSupport? {
+        ImageModelSupport.resolve(
+            model: capabilities.model(id: workspace.modelID),
+            override: workspace.imageModel,
+            modelID: workspace.modelID,
+            isOnDevice: connection.isOnDevice
+        )
+    }
+
+    /// What the server and the name say, without this model's switch (shown as "Automatic").
+    var detectedImageModel: ImageModelSupport? {
+        ImageModelSupport.resolve(
+            model: capabilities.model(id: workspace.modelID),
+            override: nil,
+            modelID: workspace.modelID,
+            isOnDevice: connection.isOnDevice
+        )
+    }
+
     /// The Thinking menu: the chat template's options, or the standard levels.
     var thinkingMenu: ThinkingMenu { ThinkingMenu(template: workspace.thinkingTemplate) }
 

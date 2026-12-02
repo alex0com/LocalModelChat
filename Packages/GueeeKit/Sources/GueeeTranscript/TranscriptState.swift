@@ -7,11 +7,14 @@ public struct TranscriptOptions: Sendable, Hashable {
     public var renderUserMarkdown: Bool
     public var renderMath: Bool
     public var showStats: Bool
+    /// The model makes images: a reply in progress says so instead of waiting for text.
+    public var imageModel: Bool
 
-    public init(renderUserMarkdown: Bool = true, renderMath: Bool = true, showStats: Bool = true) {
+    public init(renderUserMarkdown: Bool = true, renderMath: Bool = true, showStats: Bool = true, imageModel: Bool = false) {
         self.renderUserMarkdown = renderUserMarkdown
         self.renderMath = renderMath
         self.showStats = showStats
+        self.imageModel = imageModel
     }
 }
 
@@ -353,6 +356,15 @@ public struct TranscriptState: Sendable {
                     ))
                 }
             }
+        }
+
+        let images = message.attachments.filter(\.isImage).map(AttachmentSummary.init)
+        if !images.isEmpty {
+            let content = ImagesContent(images: images)
+            rows.append(TranscriptRow(id: "\(id)/images", messageID: message.id, kind: .images(content),
+                                      signature: TranscriptRow.signature { $0.combine(content) }))
+        } else if isStreaming, options.imageModel, message.blocks.isEmpty, message.toolCalls.isEmpty {
+            rows.append(notice(message, NoticeContent(style: .info, text: "Generating image…", suggestion: nil), suffix: "generating"))
         }
 
         for call in message.toolCalls {

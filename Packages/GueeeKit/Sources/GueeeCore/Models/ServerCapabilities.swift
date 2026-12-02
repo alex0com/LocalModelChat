@@ -8,18 +8,43 @@ public struct RemoteModel: Identifiable, Codable, Sendable, Hashable {
     public var contextLength: Int?
     /// Input types, when the server lists them (`image`, `text`, …).
     public var inputModalities: [String]?
+    /// Whether the model answers through chat, when the server says (`capabilities.chat`, or
+    /// text in `architecture.output_modalities`).
+    public var supportsChat: Bool?
+    /// Whether the model makes images, when the server says.
+    public var generatesImages: Bool?
+    /// Whether the model edits images, when the server says (`capabilities.image_edit`).
+    public var editsImages: Bool?
 
-    public init(id: String, ownedBy: String? = nil, contextLength: Int? = nil, inputModalities: [String]? = nil) {
+    public init(
+        id: String,
+        ownedBy: String? = nil,
+        contextLength: Int? = nil,
+        inputModalities: [String]? = nil,
+        supportsChat: Bool? = nil,
+        generatesImages: Bool? = nil,
+        editsImages: Bool? = nil
+    ) {
         self.id = id
         self.ownedBy = ownedBy
         self.contextLength = contextLength
         self.inputModalities = inputModalities
+        self.supportsChat = supportsChat
+        self.generatesImages = generatesImages
+        self.editsImages = editsImages
     }
 
     public var displayName: String { ModelNameFormatter.shortName(id) }
 
     public var supportsVision: Bool? {
         inputModalities.map { $0.contains("image") || $0.contains("vision") }
+    }
+
+    /// Whether the model answers through the Images API: it makes images and can't chat. Nil when
+    /// the server doesn't say.
+    public var usesImagesAPI: Bool? {
+        guard generatesImages != nil || supportsChat != nil else { return nil }
+        return generatesImages == true && supportsChat != true
     }
 }
 

@@ -109,6 +109,29 @@ struct ChatView: View {
             )
         }
         .quickLookPreview($presentation.quickLookURL)
+        .fullScreenCover(item: $presentation.viewingImage) { sent in
+            ImageViewer(
+                attachment: sent.attachment,
+                canEdit: ImageActions.canEdit(workspace),
+                actions: ImageActions.make(workspace: workspace, controller: controller, presentation: presentation)
+            )
+        }
+        .sheet(item: Binding(get: { presentation.shareFileURL.map(IdentifiedURL.init) }, set: { presentation.shareFileURL = $0?.url })) { item in
+            ShareSheet(items: [item.url])
+                .presentationDetents([.medium, .large])
+        }
+        .background {
+            Color.clear.fileExporter(
+                isPresented: Binding(get: { presentation.imageExport != nil }, set: { if !$0 { presentation.imageExport = nil } }),
+                document: presentation.imageExport.flatMap { $0.data }.map(DataFileDocument.init(data:)),
+                contentType: presentation.imageExport.map(ImageSaving.contentType(of:)) ?? .png,
+                defaultFilename: presentation.imageExport?.name
+            ) { result in
+                if case .success(let url) = result {
+                    app.showInfo("Saved \(url.lastPathComponent)")
+                }
+            }
+        }
         .sheet(item: Binding(get: { presentation.shareText.map(IdentifiedString.init) }, set: { presentation.shareText = $0?.value })) { item in
             ShareSheet(items: [item.value])
                 .presentationDetents([.medium, .large])
@@ -201,6 +224,11 @@ extension Notification.Name {
 
 struct IdentifiedUUID: Identifiable {
     let id: UUID
+}
+
+struct IdentifiedURL: Identifiable {
+    let url: URL
+    var id: URL { url }
 }
 
 struct IdentifiedString: Identifiable {

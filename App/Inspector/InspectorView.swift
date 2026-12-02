@@ -35,23 +35,34 @@ struct InspectorView: View {
                          : "Changes apply to every chat with \(workspace.displayName) on \(workspace.connection.name).")
                 }
 
-                SettingsLevelSections(
-                    sampling: overrides.sampling,
-                    thinking: overrides.thinking,
-                    systemPrompt: overrides.systemPrompt,
-                    extraJSON: overrides.extraBodyJSON,
-                    effective: effective,
-                    thinkingMenu: workspace.thinkingMenu,
-                    onSampling: { key, value in update { $0.sampling[key] = value } },
-                    onThinking: { choice in update { $0.thinking = choice } },
-                    onSystemPrompt: { text in update { $0.systemPrompt = text } },
-                    onExtraJSON: { text in update { $0.extraBodyJSON = text } }
-                )
+                if let imageModel = workspace.imageModel {
+                    ImageOptionsSections(
+                        options: overrides.image,
+                        inherited: inheritedImageOptions,
+                        inheritedLabel: scope == .chat ? "This Model" : "Default",
+                        canEdit: imageModel.canEdit,
+                        onChange: { options in update { $0.image = options } }
+                    )
+                    imageSentSection(imageModel)
+                } else {
+                    SettingsLevelSections(
+                        sampling: overrides.sampling,
+                        thinking: overrides.thinking,
+                        systemPrompt: overrides.systemPrompt,
+                        extraJSON: overrides.extraBodyJSON,
+                        effective: effective,
+                        thinkingMenu: workspace.thinkingMenu,
+                        onSampling: { key, value in update { $0.sampling[key] = value } },
+                        onThinking: { choice in update { $0.thinking = choice } },
+                        onSystemPrompt: { text in update { $0.systemPrompt = text } },
+                        onExtraJSON: { text in update { $0.extraBodyJSON = text } }
+                    )
 
-                sentSection
+                    sentSection
 
-                toolsSection
-                contextSection
+                    toolsSection
+                    contextSection
+                }
 
                 Section {
                     Button("Continue with Another Model…", systemImage: "arrow.triangle.branch") {
@@ -108,18 +119,39 @@ struct InspectorView: View {
                 }
             }
             HStack(spacing: 8) {
-                Badge(text: workspace.supportsVision ? "Vision" : "No Vision", symbol: workspace.supportsVision ? "eye" : "eye.slash")
-                Badge(text: workspace.supportsTools ? "Tools" : "No Tools", symbol: "wrench.and.screwdriver")
-                if let context = workspace.contextLength {
-                    Badge(text: MetricsFormatter.compactTokens(context), symbol: "text.alignleft")
+                if let imageModel = workspace.imageModel {
+                    Badge(text: "Makes Images", symbol: "photo")
+                    Badge(text: imageModel.canEdit ? "Edits" : "No Edits", symbol: imageModel.canEdit ? "wand.and.stars" : "wand.and.stars.inverse")
+                } else {
+                    Badge(text: workspace.supportsVision ? "Vision" : "No Vision", symbol: workspace.supportsVision ? "eye" : "eye.slash")
+                    Badge(text: workspace.supportsTools ? "Tools" : "No Tools", symbol: "wrench.and.screwdriver")
+                    if let context = workspace.contextLength {
+                        Badge(text: MetricsFormatter.compactTokens(context), symbol: "text.alignleft")
+                    }
                 }
             }
-            NavigationLink {
-                ChatTemplateView(workspace: workspace)
-            } label: {
-                LabeledContent("Chat Template") {
-                    Text(workspace.workspace.thinkingTemplate?.summary ?? "Not set")
-                        .lineLimit(1)
+            if !workspace.connection.isOnDevice {
+                Picker("Model Type", selection: Binding(
+                    get: { workspace.workspace.imageModel },
+                    set: { value in
+                        workspace.updateWorkspace { $0.imageModel = value }
+                        workspace.settingsChanged()
+                        Haptics.tap()
+                    }
+                )) {
+                    Text("Automatic (\(workspace.detectedImageModel != nil ? "Image" : "Chat"))").tag(Bool?.none)
+                    Text("Image Model").tag(Bool?.some(true))
+                    Text("Chat Model").tag(Bool?.some(false))
+                }
+            }
+            if workspace.imageModel == nil {
+                NavigationLink {
+                    ChatTemplateView(workspace: workspace)
+                } label: {
+                    LabeledContent("Chat Template") {
+                        Text(workspace.workspace.thinkingTemplate?.summary ?? "Not set")
+                            .lineLimit(1)
+                    }
                 }
             }
             if workspace.connection.isOnDevice {
@@ -159,6 +191,37 @@ struct InspectorView: View {
         NavigationLink("Default Settings for This Device") {
             ServerEditorView(connectionID: workspace.connection.id)
         }
+    }
+
+    // MARK: Image models
+
+    /// What applies when the chosen scope doesn't set an image option.
+    private var inheritedImageOptions: ImageOptions {
+        _ = controller.settingsRevision
+        return scope == .chat ? (workspace.workspace.overrides.image ?? ImageOptions()).merged(over: .defaults) : .defaults
+    }
+
+    private func imageSentSection(_ support: ImageModelSupport) -> some View {
+        Section {
+            Text(imageSummary(support))
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+        } header: {
+            Text("Next Request Sends")
+        }
+    }
+
+    /// The fields an image request carries and where it goes.
+    private func imageSummary(_ support: ImageModelSupport) -> String {
+        let options = effective?.image ?? .defaults
+        let fields = options.sentFields.map { "\($0.name) \($0.value)" }
+        var lines = ["POST /images/generations"] + (fields.isEmpty ? ["(the prompt only)"] : fields)
+        if support.canEdit {
+            lines.append((options.editsPrevious ?? true)
+                ? "Attached images, or the last image in the chat, go to /images/edits."
+                : "Attached images go to /images/edits.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: What the request carries
@@ -314,6 +377,131 @@ private struct SheetTitle: ViewModifier {
                 }
         } else {
             content
+        }
+    }
+}
+
+// MARK: - Image options
+
+/// Image model options for one level (this chat or this model). Unset values show what's
+/// inherited; swipe a set value to reset it.
+private struct ImageOptionsSections: View {
+    let options: ImageOptions?
+    let inherited: ImageOptions
+    let inheritedLabel: String
+    let canEdit: Bool
+    let onChange: (ImageOptions?) -> Void
+
+    @State private var customSize = ""
+    @State private var showCustomSize = false
+
+    private var current: ImageOptions { options ?? ImageOptions() }
+
+    private func update(_ change: (inout ImageOptions) -> Void) {
+        var value = current
+        change(&value)
+        onChange(value.isEmpty ? nil : value)
+    }
+
+    var body: some View {
+        Section {
+            Menu {
+                Picker("Size", selection: Binding(get: { current.size }, set: { value in update { $0.size = value } })) {
+                    Text("\(inheritedLabel) (\(inherited.size ?? "not sent"))").tag(String?.none)
+                    ForEach(ImageOptions.sizePresets, id: \.self) { size in
+                        Text(size).tag(String?.some(size))
+                    }
+                }
+                Button("Custom Size…", systemImage: "square.resize") {
+                    customSize = current.size ?? inherited.size ?? ""
+                    showCustomSize = true
+                }
+            } label: {
+                valueRow("Size", value: current.size, inherited: inherited.size)
+            }
+            .swipeActions { resetButton(current.size != nil) { $0.size = nil } }
+
+            Picker("Quality", selection: Binding(get: { current.quality }, set: { value in update { $0.quality = value } })) {
+                Text("\(inheritedLabel) (\(inherited.quality ?? "not sent"))").tag(String?.none)
+                ForEach(ImageOptions.qualities, id: \.self) { quality in
+                    Text(quality).tag(String?.some(quality))
+                }
+            }
+
+            Stepper(value: Binding(get: { current.count ?? inherited.count ?? 1 }, set: { value in update { $0.count = value } }), in: 1...8) {
+                valueRow("Images per Request", value: current.count.map(String.init), inherited: inherited.count.map(String.init) ?? "1")
+            }
+            .swipeActions { resetButton(current.count != nil) { $0.count = nil } }
+
+            Toggle("Fixed Seed", isOn: Binding(
+                get: { current.seed != nil },
+                set: { on in update { $0.seed = on ? (inherited.seed ?? Int.random(in: 0..<Int(Int32.max))) : nil } }
+            ))
+            if current.seed != nil {
+                HStack {
+                    TextField("Seed", value: Binding(get: { current.seed ?? 0 }, set: { value in update { $0.seed = value } }), format: .number.grouping(.never))
+                        .keyboardType(.numberPad)
+                        .monospacedDigit()
+                    Button("New Random Seed", systemImage: "dice") {
+                        update { $0.seed = Int.random(in: 0..<Int(Int32.max)) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            } else if let seed = inherited.seed {
+                LabeledContent("Seed", value: "\(seed) (\(inheritedLabel))")
+            }
+
+            if canEdit {
+                Toggle("Follow-ups Edit the Last Image", isOn: Binding(
+                    get: { current.editsPrevious ?? inherited.editsPrevious ?? true },
+                    set: { value in update { $0.editsPrevious = value } }
+                ))
+                .swipeActions { resetButton(current.editsPrevious != nil) { $0.editsPrevious = nil } }
+            }
+
+            if options != nil {
+                Button("Use \(inheritedLabel) Image Settings", role: .destructive) { onChange(nil) }
+            }
+        } header: {
+            Text("Image")
+        } footer: {
+            Text(canEdit
+                 ? "Each message is a prompt. Attach an image to edit it; with Follow-ups on, a message without an image edits the last image in the chat. Models support only some sizes."
+                 : "Each message is a prompt for a new image. Models support only some sizes.")
+        }
+        .alert("Custom Size", isPresented: $showCustomSize) {
+            TextField("1024x768", text: $customSize)
+                .keyboardType(.asciiCapable)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button("Cancel", role: .cancel) {}
+            Button("Set") {
+                let size = customSize.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "×", with: "x")
+                if ImageOptions.isValidSize(size) { update { $0.size = size } }
+            }
+        } message: {
+            Text("WIDTHxHEIGHT in pixels, for example 1024x768, or auto.")
+        }
+    }
+
+    private func valueRow(_ title: String, value: String?, inherited: String?) -> some View {
+        LabeledContent(title) {
+            if let value {
+                Text(value).monospacedDigit().foregroundStyle(.primary)
+            } else {
+                Text("\(inherited ?? "not sent") · \(inheritedLabel)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder
+    private func resetButton(_ isSet: Bool, _ clear: @escaping (inout ImageOptions) -> Void) -> some View {
+        if isSet {
+            Button("Reset", role: .destructive) { update(clear) }
         }
     }
 }

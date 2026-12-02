@@ -5,7 +5,7 @@ import FoundationNetworking
 
 public struct ConnectionTestStep: Identifiable, Sendable, Hashable {
     public enum Kind: String, Sendable, Hashable, CaseIterable {
-        case reachability, auth, models, capabilities, chat, vision, toolCalling
+        case reachability, auth, models, capabilities, chat, image, vision, toolCalling
 
         public var title: String {
             switch self {
@@ -14,6 +14,7 @@ public struct ConnectionTestStep: Identifiable, Sendable, Hashable {
             case .models: "Models"
             case .capabilities: "Capabilities"
             case .chat: "Streaming chat"
+            case .image: "Image generation"
             case .vision: "Vision"
             case .toolCalling: "Tool calling"
             }
@@ -53,11 +54,15 @@ public struct ConnectionTester: Sendable {
         public var modelID: String?
         public var testVision: Bool
         public var testToolCalling: Bool
+        /// The model's Image model switch (`Workspace.imageModel`); `nil` = decide from the server
+        /// and the name.
+        public var imageModel: Bool?
 
-        public init(modelID: String? = nil, testVision: Bool = false, testToolCalling: Bool = false) {
+        public init(modelID: String? = nil, testVision: Bool = false, testToolCalling: Bool = false, imageModel: Bool? = nil) {
             self.modelID = modelID
             self.testVision = testVision
             self.testToolCalling = testToolCalling
+            self.imageModel = imageModel
         }
     }
 
@@ -209,6 +214,42 @@ public struct ConnectionTester: Sendable {
             if let vision = listed?.supportsVision { parts.append(vision ? "images" : "no images") }
             $0.status = .passed
             $0.detail = parts.isEmpty ? "The model list doesn't say; the model's settings decide." : parts.joined(separator: " · ")
+        }
+
+        // 5. Image models: one small image instead of the chat checks.
+        if ImageModelSupport.resolve(model: listed, override: options.imageModel, modelID: modelID, isOnDevice: connection.isOnDevice) != nil {
+            if let index = steps.firstIndex(where: { $0.id == .chat }) { steps[index] = ConnectionTestStep(id: .image) }
+            update(.image) { $0.status = .running }
+            let client = ImageGenerationClient(connection: connection, apiKey: apiKey, http: http)
+            let request = ImageRequest(model: modelID, prompt: "A red cube on a white table", options: ImageOptions(size: "512x512"))
+            let started = MonotonicClock.now()
+            let result: Result<[GeneratedImage], InferenceError>
+            do {
+                result = .success(try await client.generate(request))
+            } catch {
+                result = .failure(InferenceError.from(error))
+            }
+            update(.image) {
+                $0.request = (try? client.makeURLRequest(request)).map { CurlRenderer.render($0) }
+                $0.durationMs = (MonotonicClock.now() - started) * 1000
+                switch result {
+                case .failure(let error):
+                    $0.status = .failed
+                    $0.detail = error.localizedDescription
+                    $0.hint = error.recoverySuggestion
+                case .success(let images):
+                    $0.status = .passed
+                    let size = images.first.flatMap { image in image.pixelWidth.map { "\($0)×\(image.pixelHeight ?? 0)" } }
+                    $0.detail = "\(images.count) image\(images.count == 1 ? "" : "s")" + (size.map { ", \($0)" } ?? "") + " in \(MetricsFormatter.duration(ms: $0.durationMs ?? 0))"
+                }
+            }
+            for kind in [ConnectionTestStep.Kind.vision, .toolCalling] {
+                update(kind) {
+                    $0.status = .skipped
+                    $0.detail = "Image models don't chat."
+                }
+            }
+            return
         }
 
         // 5. Chat

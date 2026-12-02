@@ -125,6 +125,28 @@ struct HelpTopic: Identifiable {
                 "A reply keeps streaming for a short time after you leave the app. If iOS stops it, the reply is marked as stopped: tap **Retry**. When a reply finishes in the background, you get a notification.",
             ]),
         ]),
+        HelpTopic(title: "Image Models", icon: "photo.badge.plus", sections: [
+            Section(heading: "", paragraphs: [
+                "Some models make images instead of text. GUeeeChat sends them to **/images/generations** and **/images/edits** (the OpenAI Images API, which OpenAI, OpenRouter and many local servers offer) instead of chat. Add one like any model and chat as usual: each message is a prompt, and each reply is the image.",
+            ]),
+            Section(heading: "Which models count", paragraphs: [
+                "• The server says so: some list a model's capabilities in /v1/models (image generation, image editing, chat). The chat settings then show **Makes Images**.",
+                "• Otherwise the name decides: gpt-image, DALL·E, Qwen-Image, FLUX, Stable Diffusion, SDXL, HiDream and Z-Image are image models. Image models have a photo badge in the model list.",
+                "• If the app guesses wrong, open the chat settings (ⓘ) and set **Model Type** to Image Model or Chat Model.",
+                "Models that draw images inside chat replies (Gemini, OpenRouter's image models) are chat models. Models on this device are always chat models.",
+            ]),
+            Section(heading: "Making and editing images", paragraphs: [
+                "Your message is the prompt. Tap **+** to attach a photo and edit it instead.",
+                "With **Follow-ups Edit the Last Image** on (the default), a message without an image edits the last image in the chat, so \"now make it blue\" works. Turn it off in the chat settings to make a new image from every message.",
+                "The chat settings' **Image** section sets the size (1024x1024 unless you change it: some servers make 2048×2048 when no size is sent, which is much slower), quality, number of images and seed, for this chat or the model. **Next Request Sends** lists exactly what goes out.",
+                "Image servers don't stream: the reply shows **Generating image…** until the image arrives.",
+            ]),
+            Section(heading: "Your images", paragraphs: [
+                "Tap an image to open it full screen; pinch or double-tap to zoom. Long-press it for **Copy Image**, **Save to Photos**, **Save to Files**, **Share…** and **Edit This Image**, which attaches it to your next message.",
+                "Images stay in the chat. If you continue the chat with a text model, it sees them by name only.",
+                "A server's **Test Connection** makes a small image instead of the chat checks when the chosen model is an image model.",
+            ]),
+        ]),
         HelpTopic(title: "Settings and Precedence", icon: "slider.horizontal.3", sections: [
             Section(heading: "", paragraphs: [
                 "Sampling (temperature, top-p…) and the system prompt can be set for **this chat**, for **this model**, or for the **server**. The first level that has a value wins: chat, model, then server. Values that aren't set anywhere aren't sent, and the server uses its own defaults.",

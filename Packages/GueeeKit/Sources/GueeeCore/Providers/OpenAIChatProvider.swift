@@ -280,6 +280,11 @@ public enum ModelListParser {
             if model.inputModalities == nil, let capabilities = entry["capabilities"], let image = capabilities["image"]?.boolValue ?? capabilities["vision"]?.boolValue {
                 model.inputModalities = image ? ["text", "image"] : ["text"]
             }
+            let outputs = entry["architecture"]?["output_modalities"]?.arrayValue?.compactMap(\.stringValue)
+            let capabilities = entry["capabilities"]
+            model.supportsChat = capabilities?["chat"]?.boolValue ?? outputs.map { $0.contains("text") }
+            model.generatesImages = capabilities?["image_generation"]?.boolValue ?? outputs.map { $0.contains("image") }
+            model.editsImages = capabilities?["image_edit"]?.boolValue
             return model
         }
         .sorted { ModelNameFormatter.precedes($0.id, $1.id) }

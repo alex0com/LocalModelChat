@@ -79,7 +79,8 @@ final class ChatController {
         return TranscriptOptions(
             renderUserMarkdown: settings.renderUserMessagesAsMarkdown,
             renderMath: settings.renderMath,
-            showStats: settings.showMessageStats
+            showStats: settings.showMessageStats,
+            imageModel: workspace?.imageModel != nil
         )
     }
 
@@ -346,6 +347,9 @@ final class ChatController {
         lastError = nil
         isGenerating = true
         BackgroundActivity.shared.begin(id)
+        // The model may have changed since the rows were built; only the new reply depends on it.
+        let imageModel = workspace.imageModel
+        transcript.options.imageModel = imageModel != nil
         let conversationSnapshot = conversation
         let messages = tree.allMessages
         generationTask = Task { [weak self] in
@@ -364,8 +368,9 @@ final class ChatController {
                     modelID: workspace.workspace.modelID,
                     settings: settings,
                     supportsVision: workspace.supportsVision,
-                    tools: tools,
-                    options: GenerationOptions(settings: workspace.app.settings, workingDirectory: nil)
+                    tools: imageModel == nil ? tools : [],
+                    options: GenerationOptions(settings: workspace.app.settings, workingDirectory: nil),
+                    imageModel: imageModel
                 )
             } catch {
                 self.isGenerating = false

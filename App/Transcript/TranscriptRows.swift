@@ -18,6 +18,8 @@ enum TranscriptRowViews {
                 NoticeRow(notice: notice, messageID: row.messageID, host: host)
             case .footer(let footer):
                 FooterRow(footer: footer, messageID: row.messageID, host: host)
+            case .images(let images):
+                ImagesRow(content: images, messageID: row.messageID, host: host)
             case .toolCall(let call):
                 ToolCallRow(content: call, rowID: row.id, host: host)
             case .markdown(let content):
