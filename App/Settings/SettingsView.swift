@@ -171,6 +171,15 @@ private struct ChatSettings: View {
         @Bindable var store = app.settingsStore
         Form {
             Section {
+                NavigationLink {
+                    StarterPromptsSettings()
+                } label: {
+                    LabeledContent("Starter Prompts", value: "\(store.settings.starterPrompts.filter(\.isEnabled).count)")
+                }
+            } footer: {
+                Text("Suggestions shown in a new, empty chat.")
+            }
+            Section {
                 Picker("Return Key", selection: $store.settings.sendKey) {
                     Text("Sends (⇧↩ for a new line)").tag(SendKey.enter)
                     Text("New Line (⌘↩ sends)").tag(SendKey.commandEnter)
@@ -208,6 +217,67 @@ private struct ChatSettings: View {
             }
         }
         .navigationTitle("Chat")
+    }
+}
+
+/// Add, edit, reorder, turn off and delete the prompts an empty chat suggests.
+/// Edits stay local until a prompt is toggled, deleted or moved, Return is pressed, or the screen
+/// closes, so typing doesn't rebuild every open transcript on each keystroke.
+private struct StarterPromptsSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var prompts: [StarterPrompt] = []
+    @State private var loaded = false
+    @FocusState private var focused: UUID?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach($prompts) { $prompt in
+                    HStack {
+                        TextField("Prompt", text: $prompt.text)
+                            .focused($focused, equals: prompt.id)
+                            .foregroundStyle(prompt.isEnabled ? .primary : .secondary)
+                            .submitLabel(.done)
+                            .onSubmit(commit)
+                        Toggle("Show", isOn: Binding(
+                            get: { prompt.isEnabled },
+                            set: { prompt.isEnabled = $0; commit() }
+                        ))
+                        .labelsHidden()
+                    }
+                }
+                .onDelete { prompts.remove(atOffsets: $0); commit() }
+                .onMove { prompts.move(fromOffsets: $0, toOffset: $1); commit() }
+                Button("Add Prompt", systemImage: "plus") {
+                    let prompt = StarterPrompt(text: "")
+                    prompts.append(prompt)
+                    focused = prompt.id
+                }
+            } footer: {
+                Text("Tap a prompt in a new chat to put it in the message field. Turn a prompt off to hide it without deleting it.")
+            }
+            Section {
+                Button("Restore Default") {
+                    prompts = StarterPrompt.defaults
+                    commit()
+                }
+            }
+        }
+        .navigationTitle("Starter Prompts")
+        .toolbar { EditButton() }
+        .onAppear {
+            guard !loaded else { return }
+            prompts = app.settingsStore.settings.starterPrompts
+            loaded = true
+        }
+        .onDisappear {
+            prompts.removeAll { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            commit()
+        }
+    }
+
+    private func commit() {
+        app.settingsStore.settings.starterPrompts = prompts
     }
 }
 

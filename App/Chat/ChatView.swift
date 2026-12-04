@@ -274,17 +274,18 @@ private struct ModelMissingCard: View {
     }
 }
 
-/// An empty chat: the model, what it can do, and a few starters.
+/// An empty chat: the model, what it can do, and the starter prompts from Settings → Chat.
 private struct EmptyChatView: View {
     let workspace: WorkspaceModel
     let controller: ChatController
+    @Environment(AppModel.self) private var app
 
-    private let starters = [
-        "Explain how this works, step by step:",
-        "Summarize the following text:",
-        "Write a short Python script that",
-        "Help me plan",
-    ]
+    private var starters: [String] {
+        app.settings.starterPrompts
+            .filter(\.isEnabled)
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
 
     var body: some View {
         VStack(spacing: 18) {

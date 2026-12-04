@@ -142,6 +142,14 @@ struct TitleTests {
         #expect(settings.fonts[.code]?.size == 15)
         #expect(settings.sendKey == .enter)
         #expect(settings.font(for: .assistantMessage).size == 20.4)
+        #expect(settings.starterPrompts.map(\.text) == ["Who are you?"])
+    }
+
+    @Test func starterPromptsRoundTrip() throws {
+        var settings = AppSettings()
+        settings.starterPrompts = [StarterPrompt(text: "Help me plan", isEnabled: false), StarterPrompt(text: "Who are you?")]
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(decoded.starterPrompts == settings.starterPrompts)
     }
 }
 

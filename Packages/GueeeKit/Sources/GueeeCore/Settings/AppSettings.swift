@@ -71,6 +71,21 @@ public enum ThinkingDisplay: String, Codable, Sendable, CaseIterable, Hashable {
     case alwaysCollapsed
 }
 
+/// A suggestion shown in an empty chat; tapping it puts the text in the message field.
+public struct StarterPrompt: Codable, Sendable, Hashable, Identifiable {
+    public var id: UUID
+    public var text: String
+    public var isEnabled: Bool
+
+    public init(id: UUID = UUID(), text: String, isEnabled: Bool = true) {
+        self.id = id
+        self.text = text
+        self.isEnabled = isEnabled
+    }
+
+    public static let defaults = [StarterPrompt(text: "Who are you?")]
+}
+
 /// Application-wide preferences (Settings). Stored as JSON in user defaults.
 public struct AppSettings: Codable, Sendable, Hashable {
     // Appearance
@@ -101,6 +116,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var renderMath: Bool
     public var confirmDelete: Bool
     public var keepDeletedDays: Int
+    public var starterPrompts: [StarterPrompt]
 
     // Tools & MCP
     public var maxAgenticTurns: Int
@@ -142,6 +158,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
         renderMath = true
         confirmDelete = false
         keepDeletedDays = 30
+        starterPrompts = StarterPrompt.defaults
         maxAgenticTurns = 100
         mcpRequestTimeoutSeconds = 300
         mcpHandshakeTimeoutSeconds = 10
@@ -191,6 +208,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
         renderMath = value(.renderMath, renderMath)
         confirmDelete = value(.confirmDelete, confirmDelete)
         keepDeletedDays = value(.keepDeletedDays, keepDeletedDays)
+        starterPrompts = value(.starterPrompts, starterPrompts)
         maxAgenticTurns = value(.maxAgenticTurns, maxAgenticTurns)
         mcpRequestTimeoutSeconds = value(.mcpRequestTimeoutSeconds, mcpRequestTimeoutSeconds)
         mcpHandshakeTimeoutSeconds = value(.mcpHandshakeTimeoutSeconds, mcpHandshakeTimeoutSeconds)
@@ -226,6 +244,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
         try container.encode(renderMath, forKey: .renderMath)
         try container.encode(confirmDelete, forKey: .confirmDelete)
         try container.encode(keepDeletedDays, forKey: .keepDeletedDays)
+        try container.encode(starterPrompts, forKey: .starterPrompts)
         try container.encode(maxAgenticTurns, forKey: .maxAgenticTurns)
         try container.encode(mcpRequestTimeoutSeconds, forKey: .mcpRequestTimeoutSeconds)
         try container.encode(mcpHandshakeTimeoutSeconds, forKey: .mcpHandshakeTimeoutSeconds)
@@ -240,7 +259,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
         case sendKey, thinkingDisplay, renderThinkingAsMarkdown, renderUserMessagesAsMarkdown, showMessageStats
         case showAgenticTurnStats, alwaysExpandToolCalls, fullHeightCodeBlocks, disableAutoScroll, titleMode
         case titlePrompt, pasteLongTextToFileLength, maxImageMegapixels, pdfAsImages, renderMath
-        case confirmDelete, keepDeletedDays, maxAgenticTurns, mcpRequestTimeoutSeconds, mcpHandshakeTimeoutSeconds
+        case confirmDelete, keepDeletedDays, starterPrompts, maxAgenticTurns, mcpRequestTimeoutSeconds, mcpHandshakeTimeoutSeconds
         case toolLogRetentionDays, haptics
         case showRawOutputToggle, disableReasoningParsing
     }
