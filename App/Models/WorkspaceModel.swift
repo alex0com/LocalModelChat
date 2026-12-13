@@ -162,6 +162,7 @@ final class WorkspaceModel {
             await app.mcpHost.ensureConnected(selection.mcpServerIDs)
             all += await app.mcpHost.tools(for: selection)
         }
+        if !all.isEmpty { all.append(ShowImageTool.definition) }
         all = all.filter { !selection.disabledToolKeys.contains($0.key) }
         return ToolDefinition.assignWireNames(all)
     }
@@ -172,6 +173,7 @@ final class WorkspaceModel {
         selection.disabledToolKeys = []
         var all: [ToolDefinition] = []
         if !selection.mcpServerIDs.isEmpty { all += await app.mcpHost.tools(for: selection) }
+        if !all.isEmpty { all.append(ShowImageTool.definition) }
         availableTools = all
     }
 

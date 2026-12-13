@@ -549,6 +549,13 @@ extension TranscriptViewController {
         presentation.viewingImage = SentAttachment(messageID: messageID, attachment: image)
     }
 
+    /// Opens an image from a tool result in the full-screen viewer (zoom, copy, save, share).
+    func viewToolImage(_ result: ToolResult, index: Int, call: ToolCall, messageID: UUID) {
+        let images = ShowImageTool.attachments(from: result, callID: call.id, toolName: call.name)
+        guard images.indices.contains(index) else { return }
+        presentation.viewingImage = SentAttachment(messageID: messageID, attachment: images[index])
+    }
+
     /// The model edits images (image models only): "Edit This Image" attaches one to the message box.
     var canEditImages: Bool { ImageActions.canEdit(workspace) }
 

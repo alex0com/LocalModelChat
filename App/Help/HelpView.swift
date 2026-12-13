@@ -161,6 +161,7 @@ struct HelpTopic: Identifiable {
                 "The app asks before each tool call: **Allow Once**, **Always Allow This Tool**, **Always Allow This Server**, or **Deny**. Revoke permissions in the model's settings.",
                 "iPhone and iPad connect to MCP servers over HTTP. Servers that only run as local programs (stdio) need an HTTP bridge.",
                 "Type / in the message box for MCP prompts and @ for resources.",
+                "Images that tools return (a browser screenshot, for example) are inside the tool call: tap one to zoom, copy, save or share it. Ask the model to show you an image and it appears in the chat.",
             ]),
         ]),
         HelpTopic(title: "Keyboard Shortcuts", icon: "keyboard", sections: [

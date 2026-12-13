@@ -3,6 +3,8 @@ import Foundation
 public enum ToolSourceKind: String, Codable, Sendable, Hashable {
     /// A tool from an MCP server.
     case mcp
+    /// A tool the app runs itself (`ShowImageTool`).
+    case app
 }
 
 /// A tool offered to the model through the OpenAI `tools` parameter.
@@ -16,7 +18,7 @@ public struct ToolDefinition: Codable, Sendable, Hashable, Identifiable {
     /// JSON schema of the arguments.
     public var parameters: JSONValue
     public var sourceKind: ToolSourceKind
-    /// MCP server ID (UUID string).
+    /// MCP server ID (UUID string), or `ShowImageTool.sourceID`.
     public var sourceID: String
     /// Display name of the source, e.g. "filesystem".
     public var sourceName: String
@@ -58,6 +60,7 @@ public struct ToolDefinition: Codable, Sendable, Hashable, Identifiable {
     public var sourceLabel: String {
         switch sourceKind {
         case .mcp: "\(sourceName) (MCP)"
+        case .app: sourceName
         }
     }
 

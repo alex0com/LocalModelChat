@@ -67,9 +67,9 @@ public enum PromptAssembler {
     }
 
     /// An assistant message's text, with images it generated named (chat models can't be sent
-    /// assistant images).
+    /// assistant images). Images shown with `ShowImageTool` are left out: the tool result names them.
     static func assistantText(_ message: Message) -> String {
-        let images = message.attachments.filter(\.isImage).map { "[Generated image “\($0.name)”]" }
+        let images = message.attachments.filter { $0.isImage && !ShowImageTool.isShownImage($0) }.map { "[Generated image “\($0.name)”]" }
         guard !images.isEmpty else { return message.text }
         return ([message.text].filter { !$0.isEmpty } + images).joined(separator: "\n")
     }

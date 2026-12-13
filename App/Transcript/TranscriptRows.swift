@@ -21,7 +21,7 @@ enum TranscriptRowViews {
             case .images(let images):
                 ImagesRow(content: images, messageID: row.messageID, host: host)
             case .toolCall(let call):
-                ToolCallRow(content: call, rowID: row.id, host: host)
+                ToolCallRow(content: call, rowID: row.id, messageID: row.messageID, host: host)
             case .markdown(let content):
                 if case .table(let table) = content.row.items.first?.block {
                     TableRow(table: table, host: host)
@@ -214,6 +214,7 @@ struct BranchControl: View {
 private struct ToolCallRow: View {
     let content: ToolCallContent
     let rowID: String
+    let messageID: UUID
     let host: TranscriptViewController
 
     var body: some View {
@@ -272,13 +273,16 @@ private struct ToolCallRow: View {
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(Array(result.images.enumerated()), id: \.offset) { _, image in
+                    ForEach(Array(result.images.enumerated()), id: \.offset) { index, image in
                         if let uiImage = UIImage(data: image.data) {
                             Image(uiImage: uiImage)
                                 .resizable()
                                 .scaledToFit()
                                 .frame(maxHeight: 240)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .onTapGesture { host.viewToolImage(result, index: index, call: call, messageID: messageID) }
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction(named: "Open") { host.viewToolImage(result, index: index, call: call, messageID: messageID) }
                         }
                     }
                 }

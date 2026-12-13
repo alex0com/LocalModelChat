@@ -373,41 +373,52 @@ struct GenerationRun: Sendable {
                     continue
                 }
                 call.sourceLabel = tool.sourceLabel
-                call.status = .awaitingPermission
-                assistant.toolCalls[index] = call
-                emit(.messageUpdated(assistant))
-                let permission = ToolPermissionRequest(workspaceID: workspaceID, conversationID: conversation.id, call: call, tool: tool)
-                emit(.toolPermissionRequested(permission))
-                let decision = await delegate.requestPermission(permission)
-
                 var result: ToolResult
-                if !decision.allows || Task.isCancelled {
-                    call.status = Task.isCancelled ? .cancelled : .denied
-                    result = .text(Task.isCancelled ? "Cancelled." : "The user denied this tool call.", isError: true)
+                let decision: PermissionDecision
+                if tool.sourceKind == .app {
+                    // Showing an image the chat already has needs no permission.
+                    decision = .allowOnce
+                    let shown = ShowImageTool.run(arguments: call.parsedArguments ?? [:], path: tree.path(to: leafID))
+                    result = shown.result
+                    assistant.attachments += shown.images
+                    call.status = result.isError ? .failed : .completed
+                    if result.isError { call.errorMessage = result.textForModel }
                 } else {
-                    call.status = .running
-                    call.startedAt = Date()
+                    call.status = .awaitingPermission
                     assistant.toolCalls[index] = call
                     emit(.messageUpdated(assistant))
-                    let started = MonotonicClock.now()
-                    let assistantID = assistant.id
-                    let callID = call.id
-                    let emit = self.emit
-                    let context = ToolExecutionContext(
-                        workspaceID: workspaceID,
-                        conversationID: conversation.id,
-                        workingDirectory: options.workingDirectory,
-                        timeout: options.toolTimeout,
-                        onProgress: { fraction, message in
-                            emit(.toolProgress(messageID: assistantID, callID: callID, fraction: fraction, message: message))
-                        }
-                    )
-                    result = await toolRouter.execute(tool, call: call, context: context)
-                    let elapsed = (MonotonicClock.now() - started) * 1000
-                    toolMs += elapsed
-                    call.durationMs = elapsed
-                    call.status = Task.isCancelled ? .cancelled : (result.isError ? .failed : .completed)
-                    if result.isError { call.errorMessage = result.textForModel }
+                    let permission = ToolPermissionRequest(workspaceID: workspaceID, conversationID: conversation.id, call: call, tool: tool)
+                    emit(.toolPermissionRequested(permission))
+                    decision = await delegate.requestPermission(permission)
+
+                    if !decision.allows || Task.isCancelled {
+                        call.status = Task.isCancelled ? .cancelled : .denied
+                        result = .text(Task.isCancelled ? "Cancelled." : "The user denied this tool call.", isError: true)
+                    } else {
+                        call.status = .running
+                        call.startedAt = Date()
+                        assistant.toolCalls[index] = call
+                        emit(.messageUpdated(assistant))
+                        let started = MonotonicClock.now()
+                        let assistantID = assistant.id
+                        let callID = call.id
+                        let emit = self.emit
+                        let context = ToolExecutionContext(
+                            workspaceID: workspaceID,
+                            conversationID: conversation.id,
+                            workingDirectory: options.workingDirectory,
+                            timeout: options.toolTimeout,
+                            onProgress: { fraction, message in
+                                emit(.toolProgress(messageID: assistantID, callID: callID, fraction: fraction, message: message))
+                            }
+                        )
+                        result = await toolRouter.execute(tool, call: call, context: context)
+                        let elapsed = (MonotonicClock.now() - started) * 1000
+                        toolMs += elapsed
+                        call.durationMs = elapsed
+                        call.status = Task.isCancelled ? .cancelled : (result.isError ? .failed : .completed)
+                        if result.isError { call.errorMessage = result.textForModel }
+                    }
                 }
                 assistant.toolCalls[index] = call
                 tree.upsert(assistant)
