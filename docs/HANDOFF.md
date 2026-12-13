@@ -49,6 +49,9 @@ profiles and engine presets don't apply. What still comes from goooeee: the chat
 agentic loop, MCP, Markdown, transcript rows, text attachment viewing and editing, and code
 editors that keep straight quotes.
 
+Later goooeee MCP fixes ported: `615c9c0` (2026-12-12), answering server pings and refreshing
+tool lists outside the SDK's receive loop, so Playwright MCP no longer hangs on its first call.
+
 ### What changed in the package compared with goooeee
 
 - **One workspace per (connection, model)**: `Workspace` has no name, window or terminal state; its
