@@ -75,6 +75,70 @@ struct MLXRequestMappingTests {
     }
 }
 
+@Suite("Model storage")
+struct ModelStorageTests {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("ModelStorageTests-\(UUID().uuidString)", isDirectory: true)
+    var appStorage: URL { base.appendingPathComponent("App", isDirectory: true) }
+    var shared: URL { base.appendingPathComponent("Shared", isDirectory: true) }
+
+    /// A model folder: config, weights, optionally a marker and an index.
+    func makeModel(_ folder: URL, marker: String? = nil, shards: [String] = ["model.safetensors"], indexed: [String]? = nil) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"model_type": "qwen3_5", "max_position_embeddings": 32768}"#.utf8).write(to: folder.appendingPathComponent("config.json"))
+        for shard in shards { try Data(count: 1000).write(to: folder.appendingPathComponent(shard)) }
+        if let indexed {
+            let map = Dictionary(uniqueKeysWithValues: indexed.enumerated().map { ("layer\($0.offset)", $0.element) })
+            try JSONSerialization.data(withJSONObject: ["weight_map": map]).write(to: folder.appendingPathComponent("model.safetensors.index.json"))
+        }
+        if let marker {
+            let entry = LocalModelEntry(repo: "mlx-community/Marked-4bit", name: "Marked", summary: "", weightBytes: 0)
+            let json: [String: Any] = ["entry": try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)), "installedAt": 0]
+            try JSONSerialization.data(withJSONObject: json).write(to: folder.appendingPathComponent(marker))
+        }
+    }
+
+    @Test func findsCopiedFoldersWithoutAMarker() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try makeModel(shared.appendingPathComponent("mlx-community__Qwen3.5-0.8B-4bit"))
+        try makeModel(shared.appendingPathComponent("someone/Tiny-MLX"))
+        try makeModel(shared.appendingPathComponent("not-a-model"))
+        try makeModel(shared.appendingPathComponent("localagent"), marker: ".localagent-model.json")
+        let store = LocalModelStore(root: shared, appStorage: appStorage)
+        let ids = Set(await store.installed().map(\.id))
+        #expect(ids == ["mlx-community/Qwen3.5-0.8B-4bit", "someone/Tiny-MLX", "mlx-community/Marked-4bit"])
+        #expect(await store.model(id: "mlx-community/Qwen3.5-0.8B-4bit")?.entry.name == "Qwen3.5 0.8B", "catalog entries keep their names")
+    }
+
+    @Test func skipsIncompleteFolders() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try makeModel(shared.appendingPathComponent("org__Partial"), shards: ["model-00001.safetensors"], indexed: ["model-00001.safetensors", "model-00002.safetensors"])
+        try makeModel(shared.appendingPathComponent("org__Complete"), shards: ["a.safetensors", "b.safetensors"], indexed: ["a.safetensors", "b.safetensors"])
+        let downloading = shared.appendingPathComponent("org__Downloading")
+        try makeModel(downloading)
+        FileManager.default.createFile(atPath: downloading.appendingPathComponent(".gueee-downloading").path, contents: Data())
+        let store = LocalModelStore(root: shared, appStorage: appStorage)
+        #expect(await store.installed().map(\.id) == ["org/Complete"])
+    }
+
+    @Test func listsBothPlacesAndMovesAppModels() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try makeModel(appStorage.appendingPathComponent("org__InApp"))
+        try makeModel(shared.appendingPathComponent("org__Shared"))
+        let store = LocalModelStore(appStorage: appStorage)
+        #expect(await store.installed().map(\.id) == ["org/InApp"])
+        await store.setRoot(shared)
+        #expect(Set(await store.installed().map(\.id)) == ["org/InApp", "org/Shared"])
+        #expect(await store.modelsInAppStorage().map(\.id) == ["org/InApp"])
+        try await store.moveAppStorageModels { _, _ in }
+        #expect(await store.modelsInAppStorage().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: shared.appendingPathComponent("org__InApp/config.json").path))
+        #expect(!FileManager.default.fileExists(atPath: appStorage.appendingPathComponent("org__InApp").path))
+        #expect(Set(await store.installed().map(\.id)) == ["org/InApp", "org/Shared"])
+        await store.setRoot(nil)
+        #expect(await store.installed().isEmpty)
+    }
+}
+
 /// Downloads the smallest catalog model and chats with it. Needs a Mac with Apple silicon and
 /// network access; run with `GUEEE_LOCAL_INTEGRATION=1 swift test`.
 @Suite("On-device integration", .enabled(if: ProcessInfo.processInfo.environment["GUEEE_LOCAL_INTEGRATION"] == "1"))

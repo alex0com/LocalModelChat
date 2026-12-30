@@ -20,11 +20,19 @@ final class OnDeviceLibrary {
     private(set) var availableMemory: Int64 = MLXRuntime.availableMemory()
     private(set) var storageUsed: Int64 = 0
     private(set) var appleModelUnavailableReason: String? = AppleModelProvider.unavailableReason
+    /// The folder in Files that holds the models, when the user chose one.
+    private(set) var modelsFolder: URL?
+    /// Models still in the app's own storage while a folder is chosen.
+    private(set) var modelsInAppStorage: [InstalledModel] = []
+    /// Bytes moved and the total while models move to the chosen folder.
+    private(set) var moveProgress: (moved: Int64, total: Int64)?
 
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var observer: UUID?
     @ObservationIgnored private let store = LocalModelStore.shared
     @ObservationIgnored private let runtime = MLXRuntime.shared
+
+    private static let folderBookmarkKey = "GUeeeChat.modelsFolderBookmark"
 
     init() {
         Task { await start() }
@@ -34,6 +42,7 @@ final class OnDeviceLibrary {
     }
 
     private func start() async {
+        await restoreModelsFolder()
         observer = await runtime.addObserver { [weak self] state in
             Task { @MainActor in
                 self?.runtimeState = state
@@ -46,6 +55,7 @@ final class OnDeviceLibrary {
     func refresh() async {
         installed = await store.installed()
         storageUsed = installed.reduce(0) { $0 + $1.bytes }
+        modelsInAppStorage = await store.modelsInAppStorage()
         availableMemory = await runtime.memoryForNextModel()
         appleModelUnavailableReason = AppleModelProvider.unavailableReason
     }
@@ -130,6 +140,84 @@ final class OnDeviceLibrary {
         // Free the model unless it's answering right now; it loads again for the next message.
         guard !AppModel.shared.isGeneratingOnDevice else { return }
         Task { await unload() }
+    }
+
+    // MARK: Storage
+
+    /// Uses a folder the user picked in Files for models: downloads go there, and models in it (from
+    /// this app, Local Agent Shell or a copy) are listed. The app keeps access to it with a bookmark.
+    func useModelsFolder(_ url: URL) async throws {
+        guard downloads.isEmpty else { throw StorageError.downloading }
+        let accessing = url.startAccessingSecurityScopedResource()
+        do {
+            let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            UserDefaults.standard.set(bookmark, forKey: Self.folderBookmarkKey)
+        } catch {
+            if accessing { url.stopAccessingSecurityScopedResource() }
+            throw error
+        }
+        modelsFolder?.stopAccessingSecurityScopedResource()
+        modelsFolder = url
+        await store.setRoot(url)
+        await refresh()
+    }
+
+    /// Goes back to the app's own storage. The models in the folder stay there.
+    func useAppStorage() async {
+        guard downloads.isEmpty else { return }
+        UserDefaults.standard.removeObject(forKey: Self.folderBookmarkKey)
+        // The model in memory reads its weights from the folder.
+        if let folder = modelsFolder, let active = activeModelID, let model = installedModel(active),
+           model.directory.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path) {
+            await unload()
+        }
+        modelsFolder?.stopAccessingSecurityScopedResource()
+        modelsFolder = nil
+        await store.setRoot(nil)
+        await refresh()
+    }
+
+    /// Moves the models in the app's storage to the chosen folder.
+    func moveModelsToFolder() async {
+        guard modelsFolder != nil, moveProgress == nil, downloads.isEmpty else { return }
+        await unload()
+        moveProgress = (0, modelsInAppStorage.reduce(0) { $0 + $1.bytes })
+        let store = store
+        do {
+            try await store.moveAppStorageModels { moved, total in
+                Task { @MainActor [weak self] in self?.moveProgress = (moved, total) }
+            }
+        } catch {
+            AppModel.shared.showError("Couldn't move the models: \(error.localizedDescription)")
+        }
+        moveProgress = nil
+        await refresh()
+    }
+
+    private func restoreModelsFolder() async {
+        guard let bookmark = UserDefaults.standard.data(forKey: Self.folderBookmarkKey) else { return }
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale) else {
+            AppModel.shared.showError("The models folder can't be found any more; models are kept in the app again. Choose the folder again in the model library.")
+            UserDefaults.standard.removeObject(forKey: Self.folderBookmarkKey)
+            return
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        if isStale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(fresh, forKey: Self.folderBookmarkKey)
+        }
+        modelsFolder = url
+        await store.setRoot(url)
+    }
+
+    enum StorageError: LocalizedError {
+        case downloading
+
+        var errorDescription: String? {
+            switch self {
+            case .downloading: "Wait for the downloads to finish, or cancel them, before changing where models are kept."
+            }
+        }
     }
 
     // MARK: Thinking

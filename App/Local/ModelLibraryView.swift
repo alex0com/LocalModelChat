@@ -1,6 +1,7 @@
 import GueeeCore
 import GueeeLocal
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// On-device models: what's on this device (to open), what can be downloaded, and any
 /// Hugging Face model by ID. Sizes and a memory check tell what will run.
@@ -13,6 +14,7 @@ struct ModelLibraryView: View {
     @State private var customID = ""
     @State private var customError: String?
     @State private var deleting: InstalledModel?
+    @State private var choosingFolder = false
 
     private var library: OnDeviceLibrary { app.onDevice }
 
@@ -22,6 +24,7 @@ struct ModelLibraryView: View {
                 onThisDevice
                 available
                 custom
+                storage
                 Section {
                     LabeledContent("Memory for Models", value: OnDeviceLibrary.bytes(library.availableMemory))
                     LabeledContent("Storage Used", value: OnDeviceLibrary.bytes(library.storageUsed))
@@ -38,6 +41,16 @@ struct ModelLibraryView: View {
             }
             .task { await library.refresh() }
             .refreshable { await library.refresh() }
+            .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+                guard case .success(let url) = result else { return }
+                Task {
+                    do {
+                        try await library.useModelsFolder(url)
+                    } catch {
+                        app.showError("Couldn't use that folder: \(error.localizedDescription)")
+                    }
+                }
+            }
             .confirmationDialog(
                 "Delete \(deleting?.entry.name ?? "model")?",
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -54,6 +67,41 @@ struct ModelLibraryView: View {
     }
 
     // MARK: Sections
+
+    /// Where models are kept: the app's storage, or a folder in Files that other apps can share.
+    @ViewBuilder
+    private var storage: some View {
+        Section {
+            LabeledContent("Models Folder", value: library.modelsFolder?.lastPathComponent ?? "In the App")
+            if let progress = library.moveProgress {
+                ProgressView(value: Double(progress.moved), total: Double(max(progress.total, 1))) {
+                    Text("Moving models… \(OnDeviceLibrary.bytes(progress.moved)) of \(OnDeviceLibrary.bytes(progress.total))")
+                        .font(.caption)
+                }
+            } else if !library.modelsInAppStorage.isEmpty {
+                let bytes = library.modelsInAppStorage.reduce(0) { $0 + $1.bytes }
+                Button("Move \(library.modelsInAppStorage.count) Model\(library.modelsInAppStorage.count == 1 ? "" : "s") to the Folder (\(OnDeviceLibrary.bytes(bytes)))", systemImage: "folder.badge.plus") {
+                    Task { await library.moveModelsToFolder() }
+                }
+            }
+            Button(library.modelsFolder == nil ? "Choose Folder…" : "Choose Another Folder…", systemImage: "folder") {
+                choosingFolder = true
+            }
+            .disabled(!library.downloads.isEmpty || library.moveProgress != nil)
+            if library.modelsFolder != nil {
+                Button("Keep Models in the App", systemImage: "iphone") {
+                    Task { await library.useAppStorage() }
+                }
+                .disabled(!library.downloads.isEmpty || library.moveProgress != nil)
+            }
+        } header: {
+            Text("Storage")
+        } footer: {
+            Text(library.modelsFolder == nil
+                 ? "Models are kept inside the app, so deleting or replacing the app deletes them. Choose a folder in Files (for example On My iPhone → Models) to keep them in one place that other apps, such as Local Agent Shell, can use too. Model folders copied there with Finder or AirDrop appear here."
+                 : "New downloads go to this folder, and model folders in it (from this app, other apps, or copied in) are listed. Models still in the app are listed too until you move them. Keep the folder on this device rather than in iCloud Drive, which can remove files to save space.")
+        }
+    }
 
     @ViewBuilder
     private var onThisDevice: some View {

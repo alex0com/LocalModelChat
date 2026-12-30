@@ -98,6 +98,7 @@ struct HelpTopic: Identifiable {
             ]),
             Section(heading: "Storage and battery", paragraphs: [
                 "Models take 1 to 5 GB each and aren't included in backups. Delete them in the library to free space; their chats stay.",
+                "Models are kept inside the app unless you tap **Choose Folder…** under **Storage** in the library and pick a folder in Files, such as On My iPhone → Models. New downloads then go there, models in the app can be moved there, and other apps that use the same folder (such as Local Agent Shell) share the models. Model folders copied in with Finder or AirDrop appear too.",
                 "Running a model uses a lot of power and can make the device warm. Long chats are slower to start, because the model reads the whole conversation first.",
             ]),
         ]),
