@@ -1,6 +1,6 @@
-# GUeeeChat — iOS & iPadOS Implementation Plan
+# Local Model Chat — iOS & iPadOS Implementation Plan
 
-**GUeeeChat** is a native iPhone and iPad chat client for LLM inference servers on your Mac, on your
+**Local Model Chat** is a native iPhone and iPad chat client for LLM inference servers on your Mac, on your
 LAN, or on the internet. It never runs a model.
 
 - **All code lives in `alex0com/gueee`.** That repository holds the app, its package, tests, tools
@@ -28,9 +28,9 @@ LAN, or on the internet. It never runs a model.
 
 ---
 
-## 1. goooeee features, and what happens to each in gueee
+## 1. goooeee features, and what happens to each in Local Model Chat
 
-| goooeee (macOS) | gueee (iOS / iPadOS) | § |
+| goooeee (macOS) | Local Model Chat (iOS / iPadOS) | § |
 |---|---|---|
 | Window = workspace (server + model + chats + settings + tools); any number per connection; the model can be changed | **One workspace per (connection, model)**, created by picking a model. Changing the model means opening that model's workspace | 3 |
 | New Workspace sheet, rename, duplicate, Workspaces window | Gone. The sidebar lists models grouped by server | 3 |
@@ -95,7 +95,7 @@ LAN, or on the internet. It never runs a model.
 
 ### 3.2 What this changes compared with goooeee
 
-| goooeee | gueee |
+| goooeee | Local Model Chat |
 |---|---|
 | New Workspace sheet, rename, duplicate | None. *Add Model…* under a server |
 | Change a workspace's model; each message records its model | Not possible. Open the other model's workspace (messages still record the model, for export) |
@@ -385,10 +385,10 @@ GueeeKit (Swift package; actors, Sendable values, no UI):
 ```
 gueee/
 ├── project.yml                    # XcodeGen spec
-├── gueee.xcodeproj/               # generated, committed
+├── LocalModelChat.xcodeproj/      # generated, committed
 ├── Config/                        # Shared.xcconfig, Signing.xcconfig, Local.xcconfig.example
 ├── App/
-│   ├── GueeeApp.swift             # scenes, commands (menu bar)
+│   ├── LocalModelChatApp.swift    # scenes, commands (menu bar)
 │   ├── Navigation/                # split view, Models list, chat list, restoration
 │   ├── Chat/  Composer/  Inspector/  Transcript/ (UIKit)
 │   ├── Servers/                   # editor, test, curl, discovery, onboarding
@@ -408,11 +408,11 @@ gueee/
 
 ### How goooeee is used
 goooeee stays untouched. For each `GueeeKit` module we either **port** goooeee's design (and,
-its MIT-licensed code, copied into gueee and adapted) or **rewrite** it from goooeee's docs
-and tests. Either way, nothing in gueee imports, links to or references goooeee at
+its MIT-licensed code, copied into Local Model Chat and adapted) or **rewrite** it from goooeee's docs
+and tests. Either way, nothing in Local Model Chat imports, links to or references goooeee at
 build time.
 
-| Area | Reference in goooeee | Notes for gueee |
+| Area | Reference in goooeee | Notes for Local Model Chat |
 |---|---|---|
 | Providers, SSE, reasoning, stream accumulator, metrics, tester, curl, chat engine, tool router | `GoooeeeCore` | No `ShellEnvironment`; platform `.iOS(.v26)` (+ `.macOS` so tests run on a Mac) |
 | Settings resolver, profiles JSON | `GoooeeeCore/Settings`, `Resources/model-profiles.json` | "Workspace" layer = this model on this server |
@@ -420,7 +420,7 @@ build time.
 | Markdown, highlighter, math protection | `GoooeeeMarkdown` | Unchanged in purpose |
 | MCP | `GoooeeeMCP` | HTTP + SSE only; no process transport |
 | Transcript row model | `GoooeeeTranscript` | UI-independent |
-| SSE fixtures, mock servers | `Tests/.../Fixtures`, `Tools/` | Needed for tests in gueee |
+| SSE fixtures, mock servers | `Tests/.../Fixtures`, `Tools/` | Needed for tests in Local Model Chat |
 | UI | `App/` (AppKit, SwiftTerm) | **Not reused.** Everything is rebuilt for iOS |
 
 Third-party packages (all support iOS): GRDB, swift-markdown, MCP Swift SDK, SwiftMath, swift-log.
@@ -528,7 +528,7 @@ comparison, SSH tunnel / remote server start, widgets, visionOS.
 |---|---|
 | Copy goooeee's code? | Yes. `GoooeeeKit` was copied into `Packages/GueeeKit` and adapted; goooeee is otherwise reference only |
 | Where the code lives | `alex0com/gueee`, pushed to `main` |
-| App name | **GUeeeChat** (placeholder bundle ID `local.gueee.GUeeeChat` until the team is set) |
+| App name | **Local Model Chat**, Home Screen name LocalModel (called GUeeeChat until December 2026; placeholder bundle ID `local.localmodelchat.app` until the team is set) |
 | Building and signing | Code is written in the cloud container; the owner's Mac (Xcode, developer account) finishes what doesn't compile or run |
 | Minimum OS | iOS / iPadOS 27 |
 | Sync | Local only for now |

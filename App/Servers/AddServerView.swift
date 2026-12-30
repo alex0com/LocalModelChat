@@ -90,7 +90,7 @@ struct AddServerView: View {
                             HelpTip(icon: "wifi", text: "This iPhone or iPad must be on the same Wi-Fi network as the computer that runs the server, or on the same VPN (for example Tailscale).")
                             HelpTip(icon: "network", text: "Many servers only listen on their own computer at first. Start the server so it listens on the network; most have a host option for this, such as 0.0.0.0.")
                             HelpTip(icon: "lock.shield", text: "Allow incoming connections in the computer's firewall.")
-                            HelpTip(icon: "hand.raised", text: "If you turned off Local Network access for GUeeeChat, turn it on in Settings → Privacy & Security → Local Network.")
+                            HelpTip(icon: "hand.raised", text: "If you turned off Local Network access for Local Model Chat, turn it on in Settings → Privacy & Security → Local Network.")
                             Button("Open Settings") {
                                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                             }

@@ -85,7 +85,7 @@ public enum ServerStatus: Sendable, Hashable {
     public var isOnline: Bool { self == .online }
 }
 
-/// When GUeeeChat may choose a model without asking.
+/// When Local Model Chat may choose a model without asking.
 public enum AutomaticModelChoice {
     /// A model only when the choice is unambiguous: the preferred one if the server lists it, or
     /// the server's only model. Never a model picked by its position in the list.

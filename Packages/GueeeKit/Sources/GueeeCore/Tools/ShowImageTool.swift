@@ -26,7 +26,7 @@ public enum ShowImageTool {
             ],
             sourceKind: .app,
             sourceID: sourceID,
-            sourceName: "GUeeeChat",
+            sourceName: "Local Model Chat",
             readOnlyHint: true
         )
     }

@@ -76,6 +76,16 @@ public struct AppleModelProvider: InferenceProvider {
                         }
                         sent = text
                     }
+                    // Snapshots arrive every few tokens (or once), so counting deltas would be wrong.
+                    if #available(iOS 26.4, macOS 26.4, *), !sent.isEmpty,
+                       let completion = try? await SystemLanguageModel.default.tokenCount(for: sent) {
+                        let promptTokens = try? await SystemLanguageModel.default.tokenCount(for: prompt)
+                        var instructionTokens = 0
+                        if let instructions, !instructions.isEmpty {
+                            instructionTokens = (try? await SystemLanguageModel.default.tokenCount(for: Instructions(instructions))) ?? 0
+                        }
+                        continuation.yield(.usage(TokenUsage(promptTokens: promptTokens.map { $0 + instructionTokens }, completionTokens: completion)))
+                    }
                     continuation.yield(.finished(Task.isCancelled ? .cancelled : .stop))
                     continuation.finish()
                 } catch is CancellationError {

@@ -6,10 +6,10 @@ import XCTest
 /// Start the mock server first, and uninstall the app so it starts without servers:
 ///
 ///     python3 Tools/MockServer/mock_server.py --port 8080 --vision --image-model mock-image --tps 80
-///     xcrun simctl uninstall booted local.gueee.GUeeeChat
+///     xcrun simctl uninstall booted local.localmodelchat.app
 ///
 /// Each flow starts from the first-launch screen, so run one test per fresh install
-/// (`-only-testing:GUeeeChatUITests/SmokeTests/testImageModel` for the image flow).
+/// (`-only-testing:LocalModelChatUITests/SmokeTests/testImageModel` for the image flow).
 @MainActor
 final class SmokeTests: XCTestCase {
     private var app: XCUIApplication!

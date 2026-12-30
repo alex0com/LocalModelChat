@@ -1,8 +1,8 @@
 import Foundation
 
-/// How GUeeeChat reaches an MCP server.
+/// How Local Model Chat reaches an MCP server.
 public enum MCPTransportConfig: Codable, Sendable, Hashable {
-    /// GUeeeChat launches the server process and talks JSON-RPC over stdin/stdout.
+    /// Local Model Chat launches the server process and talks JSON-RPC over stdin/stdout.
     case stdio(command: String, args: [String], env: [String: String], cwd: String?)
     /// Streamable HTTP (current MCP transport).
     case http(url: URL, headers: [String: String])

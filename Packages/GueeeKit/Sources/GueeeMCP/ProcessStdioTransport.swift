@@ -5,7 +5,7 @@ import GueeeCore
 import Logging
 import MCP
 
-/// MCP stdio transport for a server process that GUeeeChat launches itself:
+/// MCP stdio transport for a server process that Local Model Chat launches itself:
 /// newline-delimited JSON-RPC on the child's stdin/stdout, stderr captured for the log.
 public actor ProcessStdioTransport: Transport {
     public let logger: Logger

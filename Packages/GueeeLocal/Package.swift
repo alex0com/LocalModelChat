@@ -1,7 +1,7 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// On-device models for GUeeeChat: MLX (open-weight models from Hugging Face) and Apple's
+// On-device models for Local Model Chat: MLX (open-weight models from Hugging Face) and Apple's
 // on-device model (Foundation Models). Apple platforms only: MLX needs Metal, so this package is
 // kept apart from GueeeKit, whose tests also run on Linux.
 let package = Package(

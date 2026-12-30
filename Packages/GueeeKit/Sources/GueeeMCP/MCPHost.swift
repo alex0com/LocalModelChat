@@ -2,7 +2,7 @@ import Foundation
 import GueeeCore
 import MCP
 
-/// GUeeeChat's MCP host: owns one connection per configured server, shared by all workspaces.
+/// Local Model Chat's MCP host: owns one connection per configured server, shared by all workspaces.
 ///
 /// Workspaces choose which servers they use (`ToolSelection.mcpServerIDs`); servers connect on
 /// demand the first time a workspace needs their tools, prompts or resources.

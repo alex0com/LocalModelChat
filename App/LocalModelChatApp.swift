@@ -3,7 +3,7 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct GUeeeChatApp: App {
+struct LocalModelChatApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var app = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase

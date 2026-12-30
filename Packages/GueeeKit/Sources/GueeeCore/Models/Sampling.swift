@@ -1,6 +1,6 @@
 import Foundation
 
-/// The sampling parameters GUeeeChat offers: OpenAI's standard ones plus `top_k`, `min_p` and
+/// The sampling parameters Local Model Chat offers: OpenAI's standard ones plus `top_k`, `min_p` and
 /// `repetition_penalty`, which most self-hosted OpenAI-compatible servers accept.
 ///
 /// Settings are stored as a sparse map keyed by `SamplingKey`; a missing key means

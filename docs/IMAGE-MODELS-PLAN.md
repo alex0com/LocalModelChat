@@ -1,4 +1,4 @@
-# Plan: image models in GUeeeChat (port of goooeee `dff5fbb`)
+# Plan: image models in Local Model Chat (port of goooeee `dff5fbb`)
 
 
 ## Context
@@ -9,16 +9,16 @@ chat. Each message is a prompt, the reply holds the images, an attached image is
 follow-up edits the last image. This works with OpenAI's gpt-image, OpenRouter, and local
 OpenAI-compatible image servers.
 
-GUeeeChat should do the same for **its servers**. Decided with the owner: **servers only**. There
+Local Model Chat should do the same for **its servers**. Decided with the owner: **servers only**. There
 is no Image Playground; on iOS 27 that's only a system sheet, because `ImageCreator` no longer
 works. There's also no on-device image generation: mlx-swift-lm has no diffusion models, and
 Core ML Stable Diffusion is a separate, lower-quality stack.
 
 The core is a near-direct port: about 490 new lines and about 300 edited. The UI is rewritten for
 iOS. The one design change: goooeee falls back to **model profiles** to spot image models, and
-gueee removed profiles, so gueee decides from the server, a name list, and a per-model switch.
+Local Model Chat removed profiles, so it decides from the server, a name list, and a per-model switch.
 
-## How a model counts as an image model (gueee)
+## How a model counts as an image model (Local Model Chat)
 
 Checked in order:
 
@@ -60,7 +60,7 @@ On-device workspaces are never image models.
   - `CurlRenderer`: "Generate an image" and "Edit an image" (multipart `-F`).
   - `GueeeTranscript`: `TranscriptRow.Kind.images(ImagesContent)` and
     `TranscriptOptions.imageModel`, so an image reply in progress says so.
-- **Not ported:** goooeee's `ModelProfile.imageGeneration` and `model-profiles.json` (gueee has no
+- **Not ported:** goooeee's `ModelProfile.imageGeneration` and `model-profiles.json` (Local Model Chat has no
   profiles); the patterns go in a small constant instead.
 - **Tests:** port `ImageGenerationTests.swift` (311 lines) and the transcript and integration
   additions, replacing profile cases with the override and name-pattern rules. Add tests for the

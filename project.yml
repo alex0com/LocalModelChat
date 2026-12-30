@@ -1,12 +1,12 @@
-# XcodeGen spec for GUeeeChat (iPhone and iPad). Generate the project with:
+# XcodeGen spec for Local Model Chat (iPhone and iPad). Generate the project with:
 #
 #     xcodegen generate
 #
-# The generated GUeeeChat.xcodeproj is committed too, so XcodeGen is only needed after
+# The generated LocalModelChat.xcodeproj is committed too, so XcodeGen is only needed after
 # changing this file or adding, moving or removing source files. Build settings live in
 # Config/*.xcconfig.
 
-name: GUeeeChat
+name: LocalModelChat
 
 options:
   deploymentTarget:
@@ -30,7 +30,7 @@ configFiles:
   Release: Config/Shared.xcconfig
 
 targets:
-  GUeeeChat:
+  LocalModelChat:
     type: application
     platform: iOS
     deploymentTarget: "27.0"
@@ -64,37 +64,37 @@ targets:
           SWIFT_OPTIMIZATION_LEVEL: -O
           SWIFT_COMPILATION_MODE: wholemodule
 
-  GUeeeChatUITests:
+  LocalModelChatUITests:
     type: bundle.ui-testing
     platform: iOS
     deploymentTarget: "27.0"
     sources:
       - path: UITests
     dependencies:
-      - target: GUeeeChat
+      - target: LocalModelChat
     # The project-level xcconfig describes the app; the test bundle overrides what differs.
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: ""
-        PRODUCT_NAME: GUeeeChatUITests
+        PRODUCT_NAME: LocalModelChatUITests
         PRODUCT_BUNDLE_IDENTIFIER: $(inherited).UITests
         CODE_SIGN_ENTITLEMENTS: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
-        TEST_TARGET_NAME: GUeeeChat
+        TEST_TARGET_NAME: LocalModelChat
 
 schemes:
-  GUeeeChat:
+  LocalModelChat:
     build:
       targets:
-        GUeeeChat: all
-        GUeeeChatUITests: [test]
+        LocalModelChat: all
+        LocalModelChatUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - GUeeeChatUITests
+        - LocalModelChatUITests
       gatherCoverageData: false
     profile:
       config: Release

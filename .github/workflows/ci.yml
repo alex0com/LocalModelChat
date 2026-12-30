@@ -46,7 +46,7 @@ jobs:
       - name: Build app
         shell: bash
         run: |
-          xcodebuild -project GUeeeChat.xcodeproj -scheme GUeeeChat -configuration Debug \
+          xcodebuild -project LocalModelChat.xcodeproj -scheme LocalModelChat -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build | tee build.log
       - name: Upload build log

@@ -283,6 +283,19 @@ struct StreamAccumulatorTests {
         #expect(abs((metrics.averageSpeed ?? 0) - 11 / 1.6) < 0.01)
     }
 
+    @Test func replyInOnePieceHasNoGenerationSpeed() {
+        // Apple's model can send the whole reply as one snapshot, followed by the counted tokens.
+        var accumulator = StreamAccumulator(splitter: ReasoningSplitter(enabled: false), requestStart: 0)
+        _ = accumulator.apply(.started(completionID: nil, model: nil), now: 0)
+        _ = accumulator.apply(.contentDelta("Waves whisper to shore"), now: 1.1)
+        _ = accumulator.apply(.usage(TokenUsage(promptTokens: 32, completionTokens: 23)), now: 1.14)
+        _ = accumulator.apply(.finished(.stop), now: 1.14)
+        let metrics = accumulator.metrics
+        #expect(metrics.generationSpeed == nil)
+        #expect(metrics.generatedTokens == 23)
+        #expect(abs((metrics.averageSpeed ?? 0) - 23 / 1.14) < 0.01)
+    }
+
     @Test func tagsInContentBecomeThinkingBlock() throws {
         let events = try decodeFixture("tags_in_content", chunkSize: 3, decoder: OpenAIStreamDecoderAdapter())
         var accumulator = StreamAccumulator(splitter: ReasoningSplitter())

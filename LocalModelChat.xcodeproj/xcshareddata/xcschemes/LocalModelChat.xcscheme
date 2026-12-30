@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "4DEAEB98279A7B688D280511"
-               BuildableName = "GUeeeChat.app"
-               BlueprintName = "GUeeeChat"
-               ReferencedContainer = "container:GUeeeChat.xcodeproj">
+               BlueprintIdentifier = "A8E246139237856FDEDC2587"
+               BuildableName = "LocalModelChat.app"
+               BlueprintName = "LocalModelChat"
+               ReferencedContainer = "container:LocalModelChat.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -29,10 +29,10 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "98E9FA783667B414C6DC3772"
-               BuildableName = "GUeeeChatUITests.xctest"
-               BlueprintName = "GUeeeChatUITests"
-               ReferencedContainer = "container:GUeeeChat.xcodeproj">
+               BlueprintIdentifier = "A2516EDF2067D27E26C5EE8C"
+               BuildableName = "LocalModelChatUITests.xctest"
+               BlueprintName = "LocalModelChatUITests"
+               ReferencedContainer = "container:LocalModelChat.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -46,10 +46,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4DEAEB98279A7B688D280511"
-            BuildableName = "GUeeeChat.app"
-            BlueprintName = "GUeeeChat"
-            ReferencedContainer = "container:GUeeeChat.xcodeproj">
+            BlueprintIdentifier = "A8E246139237856FDEDC2587"
+            BuildableName = "LocalModelChat.app"
+            BlueprintName = "LocalModelChat"
+            ReferencedContainer = "container:LocalModelChat.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -58,10 +58,10 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "98E9FA783667B414C6DC3772"
-               BuildableName = "GUeeeChatUITests.xctest"
-               BlueprintName = "GUeeeChatUITests"
-               ReferencedContainer = "container:GUeeeChat.xcodeproj">
+               BlueprintIdentifier = "A2516EDF2067D27E26C5EE8C"
+               BuildableName = "LocalModelChatUITests.xctest"
+               BlueprintName = "LocalModelChatUITests"
+               ReferencedContainer = "container:LocalModelChat.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -82,10 +82,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4DEAEB98279A7B688D280511"
-            BuildableName = "GUeeeChat.app"
-            BlueprintName = "GUeeeChat"
-            ReferencedContainer = "container:GUeeeChat.xcodeproj">
+            BlueprintIdentifier = "A8E246139237856FDEDC2587"
+            BuildableName = "LocalModelChat.app"
+            BlueprintName = "LocalModelChat"
+            ReferencedContainer = "container:LocalModelChat.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -101,10 +101,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4DEAEB98279A7B688D280511"
-            BuildableName = "GUeeeChat.app"
-            BlueprintName = "GUeeeChat"
-            ReferencedContainer = "container:GUeeeChat.xcodeproj">
+            BlueprintIdentifier = "A8E246139237856FDEDC2587"
+            BuildableName = "LocalModelChat.app"
+            BlueprintName = "LocalModelChat"
+            ReferencedContainer = "container:LocalModelChat.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>

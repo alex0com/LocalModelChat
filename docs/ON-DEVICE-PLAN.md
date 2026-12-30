@@ -1,4 +1,4 @@
-# Plan: on-device models in GUeeeChat (MLX + Apple's model)
+# Plan: on-device models in Local Model Chat (MLX + Apple's model)
 
 *Status: phases 1–3 written in the cloud container on 2026-12-01; not yet compiled. See
 `docs/HANDOFF.md` → On-device models. The catalog below was corrected after checking Hugging
@@ -6,7 +6,7 @@ Face: actual 4-bit sizes are in `LocalModelCatalog`.*
 
 ## Context
 
-GUeeeChat only talks to servers today (OpenAI-compatible and Anthropic). The owner wants models
+Local Model Chat only talks to servers today (OpenAI-compatible and Anthropic). The owner wants models
 that run on the iPhone itself: open-weight models with MLX, and (decided) Apple's built-in
 on-device model too. Target device: iPhone 17 Pro Max (A19 Pro, 12 GB RAM, GPU with neural
 accelerators).
@@ -22,7 +22,7 @@ What iOS 27 offers (checked Dec 2026):
 - **Foundation Models (iOS 27)** accepts other model providers (`MLXLanguageModel`, Core AI), and
   still has Apple's `SystemLanguageModel` (about 3B parameters, no download, needs Apple
   Intelligence). We use Foundation Models **only for Apple's model**. MLX models run through
-  mlx-swift-lm directly, because GUeeeChat's engine needs raw control: MCP tool schemas, our
+  mlx-swift-lm directly, because Local Model Chat's engine needs raw control: MCP tool schemas, our
   thinking parser, images and token metrics.
 - **Memory:** an iOS app gets about **6 GB** on a 12 GB iPhone with the
   `com.apple.developer.kernel.increased-memory-limit` entitlement (forum measurements, about 6.1 to
@@ -108,9 +108,9 @@ rule is unchanged). Apple's model appears as model `apple.system` under the same
 
 ## App changes (representative files)
 
-- `App/Resources/GUeeeChat.entitlements`: `increased-memory-limit` and
+- `App/Resources/LocalModelChat.entitlements`: `increased-memory-limit` and
   `extended-virtual-addressing`. This needs the owner's team.
-- `project.yml` and the project: add the `GueeeLocal` package. In `GUeeeChatApp` / `AppModel`,
+- `project.yml` and the project: add the `GueeeLocal` package. In `LocalModelChatApp` / `AppModel`,
   register the on-device provider and create the "On This iPhone" connection on first launch.
 - `App/Servers/AddServerView.swift`: an "On This iPhone" option that opens the model library.
 - New `App/Local/ModelLibraryView.swift` and `ModelDownloadRow.swift`:

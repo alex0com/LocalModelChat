@@ -65,7 +65,7 @@ struct OpenAIRequestBuilderTests {
         let decoded = try JSONDecoder().decode(SamplingSettings.self, from: data)
         #expect(decoded[.repetitionPenalty] == .double(1.1))
         #expect(decoded[.temperature] == .double(0.7))
-        #expect(decoded.values.count == 2, "keys GUeeeChat no longer offers are dropped")
+        #expect(decoded.values.count == 2, "keys Local Model Chat no longer offers are dropped")
     }
 
     @Test func standardLevelsSendReasoningEffort() throws {
@@ -355,6 +355,11 @@ struct ModelListTests {
         #expect(ModelNameFormatter.sortedByShortName(ids) == [
             "anthropic/claude-fable-5.2", "zeta/claude-fable-5.2", "google/gemini-4-carbon", "meta/muse-ember", "qwen3.8-27b.gguf",
         ])
+    }
+
+    @Test func appleModelHasItsName() {
+        #expect(ModelNameFormatter.shortName(LocalModelCatalog.appleModelID) == "Apple On-Device Model")
+        #expect(ModelNameFormatter.shortName("mlx-community/Qwen3.5-4B-4bit") == "Qwen3.5-4B-4bit")
     }
 }
 

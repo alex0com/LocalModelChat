@@ -31,7 +31,7 @@ public struct AgenticTotals: Codable, Sendable, Hashable {
     }
 }
 
-/// Where a number came from: the server's own timing, or GUeeeChat's clock.
+/// Where a number came from: the server's own timing, or Local Model Chat's clock.
 public enum MetricSource: String, Codable, Sendable, Hashable {
     case server
     case client
@@ -118,7 +118,9 @@ public struct GenerationMetrics: Codable, Sendable, Hashable {
         if let rate = serverPredictedPerSecond, rate > 0 {
             return (rate, .server)
         }
-        if let ms = clientGenerationMs, ms > 0 {
+        // The client clock needs the text to arrive in pieces: a reply in one piece (Apple's model
+        // can send a single snapshot) has no generation window to measure.
+        if let ms = clientGenerationMs, ms > 0, deltaCount > 1 {
             let tokens = max(generatedTokens - 1, 0)
             guard tokens > 0 else { return nil }
             return (Double(tokens) / (ms / 1000), .client)

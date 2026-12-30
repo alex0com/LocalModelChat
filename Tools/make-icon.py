@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the GUeeeChat app icon (1024x1024, light and dark) into the asset catalog.
+"""Draws the Local Model Chat app icon (1024x1024, light and dark) into the asset catalog.
 
     python3 Tools/make-icon.py
 

@@ -173,7 +173,7 @@ enum ImageSaving {
 
         var errorDescription: String? {
             switch self {
-            case .denied: "GUeeeChat isn't allowed to add photos. Turn it on in Settings → Privacy & Security → Photos."
+            case .denied: "Local Model Chat isn't allowed to add photos. Turn it on in Settings → Privacy & Security → Photos."
             case .noData: "The image has no data."
             }
         }

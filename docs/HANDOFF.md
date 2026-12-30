@@ -1,7 +1,8 @@
 # Handoff
 
-GUeeeChat was written in a Linux container and first built on a Mac (macOS 27.2, Xcode 27.2,
-iOS 27.2 SDK) on 2026-11-30. This page lists what's verified, what isn't, and what's next.
+Local Model Chat (then called GUeeeChat) was written in a Linux container and first built on a
+Mac (macOS 27.2, Xcode 27.2, iOS 27.2 SDK) on 2026-11-30. This page lists what's verified, what
+isn't, and what's next.
 
 ## What's verified
 
@@ -17,7 +18,7 @@ after the on-device work (below).
 | `GueeeTranscript` | unchanged | Row building, signatures, paging, diffs |
 
 **App.** Builds for the iOS 27.2 Simulator and for devices with no errors or warnings. The
-`GUeeeChatUITests` smoke test passes on iPhone 18 Pro and iPad Pro 11-inch (M5) simulators
+`LocalModelChatUITests` smoke test passes on iPhone 18 Pro and iPad Pro 11-inch (M5) simulators
 against the mock server: add a server by address → streamed Markdown reply → thinking → long
 paste becomes a text attachment → attachment editor → chat settings ("Next Request Sends") →
 Thinking Off sent as `reasoning_effort` → paste a chat template → its Off/On options sent as
@@ -118,7 +119,7 @@ the memory-fit check, Hugging Face file selection (variant folders, LFS sizes), 
 | Downloads and storage | `ModelDownloader.swift`, `LocalModelStore.swift` | Own downloader (Hugging Face tree API + `URLSessionDownloadTask`) into `Application Support/GUeeeChat/Models`, excluded from backup; resumes by skipping finished files. |
 | Apple's model | `AppleModelProvider.swift` | Foundation Models: `SystemLanguageModel.default.availability`, `LanguageModelSession(model:instructions:)` with a `String?`, `streamResponse(to:options:)` (cumulative snapshots → deltas). Check the initializer overload. |
 | App | `App/Local/OnDeviceLibrary.swift`, `App/Local/ModelLibraryView.swift`, edits in `AppModel`, `ModelsListView`, `RootView`, `Navigator`, `AddServerView`, `ServerEditorView`, `InspectorView`, `ChatView`, `HelpView` | "On This iPhone" server created at first launch; model library; memory badges; stop on background. |
-| Entitlements | `App/Resources/GUeeeChat.entitlements` | `increased-memory-limit` and `extended-virtual-addressing`: enable both for the App ID in the developer account. |
+| Entitlements | `App/Resources/LocalModelChat.entitlements` | `increased-memory-limit` and `extended-virtual-addressing`: enable both for the App ID in the developer account. |
 
 **Check first on the Mac:**
 1. `cd Packages/GueeeLocal && swift test` (unit tests for the request mapping), then
@@ -151,7 +152,7 @@ models seeing earlier images by name, curl `-F` rendering, the connection tester
 the transcript's `.images` row and "Generating image…" notice. The mock server's
 `--image-model` is covered by two integration tests.
 
-**Differences from goooeee:** gueee has no model profiles, so the built-in "Image models"
+**Differences from goooeee:** Local Model Chat has no model profiles, so the built-in "Image models"
 profile's name patterns are a constant (`ImageModelSupport.namePatterns`), and
 `Workspace.imageModel: Bool?` (chat settings → **Model Type**: Automatic / Image Model / Chat
 Model) replaces a custom profile. There's no Continue, so its image-model refusal isn't ported.

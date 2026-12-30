@@ -7,7 +7,7 @@ import MCP
 
 /// One MCP server: transport, client, lists, logs and reconnect with backoff.
 actor MCPServerConnection {
-    static let clientName = "GUeeeChat"
+    static let clientName = "LocalModelChat"
     static let clientVersion = "0.1.0"
 
     /// Backoff policy, as in the llama.cpp UI: 1 s doubling to 30 s, 15 s per attempt.
@@ -272,7 +272,7 @@ actor MCPServerConnection {
             }
             let request = MCPSamplingRequest(messages: messages, systemPrompt: parameters.systemPrompt, maxTokens: parameters.maxTokens, temperature: parameters.temperature)
             let text = try await delegate.sample(serverName: serverName, request: request)
-            return CreateSamplingMessage.Result(model: "GUeeeChat", stopReason: .endTurn, role: .assistant, content: .single(.text(text)))
+            return CreateSamplingMessage.Result(model: "LocalModelChat", stopReason: .endTurn, role: .assistant, content: .single(.text(text)))
         }
         await client.withRootsHandler {
             await delegate.roots().map { Root(uri: $0.absoluteString, name: $0.lastPathComponent) }

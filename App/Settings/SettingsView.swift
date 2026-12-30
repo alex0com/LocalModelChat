@@ -42,7 +42,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink { HelpView() } label: { Label("Help", systemImage: "questionmark.circle") }
-                    NavigationLink { AboutView() } label: { Label("About GUeeeChat", systemImage: "info.circle") }
+                    NavigationLink { AboutView() } label: { Label("About Local Model Chat", systemImage: "info.circle") }
                 }
             }
             .navigationTitle("Settings")
@@ -344,7 +344,7 @@ private struct AboutView: View {
                 LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
             }
             Section {
-                Text("GUeeeChat connects to AI model servers you run or choose. It doesn't run models itself, has no analytics, and sends your messages only to the servers you add.")
+                Text("Local Model Chat chats with AI models on this device (open-weight MLX models from Hugging Face, or Apple's on-device model) and on servers you run or choose. It has no accounts and no analytics: chats with models on the device stay on it, and messages to server models go only to the servers you add.")
                     .font(.callout)
             }
             Section("Open Source") {
@@ -353,7 +353,7 @@ private struct AboutView: View {
                 }
             }
             Section {
-                Text("GUeeeChat is released under the MIT License.")
+                Text("Local Model Chat is released under the MIT License.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -362,13 +362,25 @@ private struct AboutView: View {
     }
 
     static let packages: [(String, String)] = [
+        ("MLX Swift", "MIT"),
+        ("MLX Swift LM", "MIT"),
+        ("swift-transformers", "Apache 2.0"),
+        ("swift-huggingface", "Apache 2.0"),
+        ("swift-jinja", "Apache 2.0"),
+        ("yyjson", "MIT"),
         ("GRDB.swift", "MIT"),
         ("swift-markdown", "Apache 2.0"),
         ("swift-cmark", "BSD 2-Clause"),
         ("MCP Swift SDK", "MIT / Apache 2.0"),
         ("SwiftMath", "MIT"),
+        ("EventSource", "MIT"),
         ("swift-log", "Apache 2.0"),
         ("swift-nio", "Apache 2.0"),
-        ("EventSource", "MIT"),
+        ("swift-crypto", "Apache 2.0"),
+        ("swift-asn1", "Apache 2.0"),
+        ("swift-collections", "Apache 2.0"),
+        ("swift-numerics", "Apache 2.0"),
+        ("swift-atomics", "Apache 2.0"),
+        ("swift-system", "Apache 2.0"),
     ]
 }

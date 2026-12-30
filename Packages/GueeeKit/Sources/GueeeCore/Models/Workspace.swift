@@ -109,6 +109,7 @@ public struct Workspace: Identifiable, Codable, Sendable, Hashable {
 public enum ModelNameFormatter {
     /// `mlx-community/Qwen3-32B-4bit` → `Qwen3-32B-4bit`; `/models/x/qwen3-32b-q4_k_m.gguf` → `qwen3-32b-q4_k_m`.
     public static func shortName(_ modelID: String) -> String {
+        if modelID == LocalModelCatalog.appleModelID { return "Apple On-Device Model" }
         var name = modelID
         if let slash = name.lastIndex(of: "/") { name = String(name[name.index(after: slash)...]) }
         if name.lowercased().hasSuffix(".gguf") { name.removeLast(5) }

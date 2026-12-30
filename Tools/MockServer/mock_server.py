@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scripted OpenAI-compatible inference server for GUeeeChat tests and UI development.
+"""Scripted OpenAI-compatible inference server for Local Model Chat tests and UI development.
 
 Standard library only. Behaves like llama.cpp, vLLM, mlx-vlm or a generic server
 (--engine), streams at a configurable speed (--tps), and picks a scenario from the last
@@ -13,6 +13,7 @@ user message:
   "tool"         a tool call, then a final answer once the tool result is sent back
   "error"        an error in the middle of the stream
   "long N"       N tokens of mixed markdown (tables, code, lists, math) for performance work
+  "pythagoras"   a realistic answer with thinking, math, code and a table (README screenshots)
   anything else  a short markdown answer echoing the question
 
 Endpoints: GET /v1/models; POST /v1/chat/completions, /v1/messages (Anthropic),
@@ -56,6 +57,39 @@ def greet(name):
 | mock  | fast  |
 
 Euler's identity: $e^{i\\pi} + 1 = 0$.
+"""
+
+DEMO_REASONING = (
+    "The user wants the idea behind the Pythagorean theorem and a quick check in Python. "
+    "I'll state it for a right triangle, give the classic 3-4-5 example, then a short function "
+    "that tests whether three sides form a right triangle, with a few sample triples."
+)
+
+DEMO_ANSWER = """In a **right triangle**, the square of the hypotenuse equals the sum of the squares of the other two sides:
+
+$$a^2 + b^2 = c^2$$
+
+For sides 3 and 4: $3^2 + 4^2 = 9 + 16 = 25 = 5^2$, so the hypotenuse is 5.
+
+A quick check in Python:
+
+```python
+import math
+
+def is_right(a, b, c):
+    a, b, c = sorted((a, b, c))
+    return math.isclose(a**2 + b**2, c**2)
+
+print(is_right(3, 4, 5))   # True
+print(is_right(5, 12, 13)) # True
+print(is_right(2, 3, 4))   # False
+```
+
+| a | b | c | Right? |
+|--:|--:|--:|:------:|
+| 3 | 4 | 5 | ✓ |
+| 5 | 12 | 13 | ✓ |
+| 2 | 3 | 4 | ✗ |
 """
 
 LONG_BLOCKS = [
@@ -275,6 +309,9 @@ class Handler(BaseHTTPRequestHandler):
             props = list(fn.get("parameters", {}).get("properties", {}).keys())
             arguments = {props[0]: "Asia/Tokyo"} if props else {}
             tool_call = {"id": "call_" + uuid.uuid4().hex[:8], "name": fn["name"], "arguments": json.dumps(arguments)}
+        elif "pythagor" in text:
+            reasoning = DEMO_REASONING
+            content = DEMO_ANSWER
         elif "think" in text:
             kwargs = body.get("chat_template_kwargs") or {}
             thinking_off = kwargs.get("enable_thinking") is False or kwargs.get("thinking") is False or body.get("reasoning_effort") == "none"

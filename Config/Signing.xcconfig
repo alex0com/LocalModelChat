@@ -3,9 +3,9 @@
 // The simulator builds without a team. To run on a device, copy Local.xcconfig.example to
 // Local.xcconfig (git-ignored) and set your bundle ID and team. Values there override these.
 
-PRODUCT_BUNDLE_IDENTIFIER = local.gueee.GUeeeChat
+PRODUCT_BUNDLE_IDENTIFIER = local.localmodelchat.app
 DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Automatic
-CODE_SIGN_ENTITLEMENTS = App/Resources/GUeeeChat.entitlements
+CODE_SIGN_ENTITLEMENTS = App/Resources/LocalModelChat.entitlements
 
 #include? "Local.xcconfig"

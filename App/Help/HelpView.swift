@@ -70,9 +70,16 @@ struct HelpTopic: Identifiable {
     static let all: [HelpTopic] = [
         HelpTopic(title: "Getting Started", icon: "sparkles", sections: [
             Section(heading: "", paragraphs: [
-                "GUeeeChat is a chat app for AI models that run on a server: your Mac or PC, a machine on your network, or a cloud API. The app doesn't run models itself.",
-                "1. Start an OpenAI-compatible model server on your computer so it listens on the network.",
-                "2. In GUeeeChat, tap **Add Server…** and type its address, for example 192.168.1.20:8000/v1. For OpenAI or Anthropic, choose it and enter your API key.",
+                "Local Model Chat chats with AI models that run on this iPhone or iPad, on your own computer or server, or in a cloud API.",
+            ]),
+            Section(heading: "A model on this device", paragraphs: [
+                "1. Under **On This iPhone** (or iPad), tap **Get Models…**.",
+                "2. Download a model that's marked **Fits**: Qwen3.5 2B (1.7 GB) is a good start, Qwen3.5 0.8B (630 MB) a quick test. Or use **Apple On-Device Model**, which is built in when Apple Intelligence is on.",
+                "3. Tap the model to chat. Nothing you write leaves the device.",
+            ]),
+            Section(heading: "A model on a server", paragraphs: [
+                "1. Start an OpenAI-compatible model server on your computer so it listens on the network, or use a cloud API.",
+                "2. Tap **Add Server…** and type its address, for example 192.168.1.20:8000/v1. For OpenAI or Anthropic, choose it and enter your API key.",
                 "3. Pick a model. It appears under its server in **Models**, with its own chats and settings.",
             ]),
             Section(heading: "Models and chats", paragraphs: [
@@ -109,7 +116,7 @@ struct HelpTopic: Identifiable {
             ]),
             Section(heading: "Still not found?", paragraphs: [
                 "• Allow incoming connections in the computer's firewall.",
-                "• Check Settings → Privacy & Security → Local Network → GUeeeChat is on.",
+                "• Check Settings → Privacy & Security → Local Network → LocalModel is on.",
                 "• Type the computer's IP address and port, for example 192.168.1.20:8000/v1.",
                 "• Use **Test Connection** in the server's settings; each step says what went wrong.",
             ]),
@@ -128,7 +135,7 @@ struct HelpTopic: Identifiable {
         ]),
         HelpTopic(title: "Image Models", icon: "photo.badge.plus", sections: [
             Section(heading: "", paragraphs: [
-                "Some models make images instead of text. GUeeeChat sends them to **/images/generations** and **/images/edits** (the OpenAI Images API, which OpenAI, OpenRouter and many local servers offer) instead of chat. Add one like any model and chat as usual: each message is a prompt, and each reply is the image.",
+                "Some models make images instead of text. Local Model Chat sends them to **/images/generations** and **/images/edits** (the OpenAI Images API, which OpenAI, OpenRouter and many local servers offer) instead of chat. Add one like any model and chat as usual: each message is a prompt, and each reply is the image.",
             ]),
             Section(heading: "Which models count", paragraphs: [
                 "• The server says so: some list a model's capabilities in /v1/models (image generation, image editing, chat). The chat settings then show **Makes Images**.",
@@ -175,7 +182,7 @@ struct HelpTopic: Identifiable {
         HelpTopic(title: "Data and Privacy", icon: "lock", sections: [
             Section(heading: "", paragraphs: [
                 "Chats, servers and settings are stored on this device. API keys and MCP tokens are kept in the Keychain.",
-                "GUeeeChat has no analytics. Your messages go only to the servers you add.",
+                "Local Model Chat has no accounts and no analytics. Chats with models on this device stay on the device; messages to server models go only to the servers you add. Models are downloaded from Hugging Face.",
                 "Deleted chats stay in Recently Deleted for the number of days set in Settings → General.",
             ]),
         ]),
